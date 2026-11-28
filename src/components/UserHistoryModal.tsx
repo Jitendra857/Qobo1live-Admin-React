@@ -260,8 +260,20 @@ const UserHistoryModal: React.FC<UserHistoryModalProps> = ({ user, onClose }) =>
     // 5. Gifts (Sent & Received)
     giftHistories.forEach((g: any) => {
       const isSender = g.senderId === user.id;
-      const otherUser = isSender ? g.receiver : g.sender;
+      const otherUserName = isSender
+        ? (g.receiver?.name || g.receiverName || 'Room Audience / Host')
+        : (g.sender?.name || 'Gifter');
+      const otherUserAvatar = isSender
+        ? (g.receiver?.displayPicture || g.receiverAvatar || null)
+        : (g.sender?.displayPicture || null);
+      const otherUserId = isSender 
+        ? (g.receiver?.id || g.receiverId || '') 
+        : (g.sender?.id || g.senderId || '');
+
       const meta = getDateMeta(g.createdAt);
+      const roomInfo = g.roomTitle || (g.roomId ? `Room: ${g.roomId.substring(0, 14)}...` : 'Audio / Video Room');
+      const cleanType = g.type === 'audio_room' ? 'Audio Room' : (g.type === 'live_stream' ? 'Live Stream' : (g.type === 'pk' ? 'PK Battle' : (g.type || 'Gift')));
+
       events.push({
         id: `gift_${g.id}`,
         timestamp: meta.rawDate.getTime(),
@@ -270,31 +282,71 @@ const UserHistoryModal: React.FC<UserHistoryModalProps> = ({ user, onClose }) =>
         dateLabel: meta.dateLabel,
         timeLabel: meta.timeLabel,
         category: 'gift',
-        moduleName: g.type || 'gift',
+        moduleName: cleanType,
         title: isSender 
-          ? `Sent Gift '${g.giftName}' (x${g.quantity}) to ${otherUser?.name || g.receiverName || 'User'}`
-          : `Earned Gift '${g.giftName}' (x${g.quantity}) from ${g.sender?.name || 'User'}`,
+          ? `Sent Gift '${g.giftName}' (x${g.quantity}) to ${otherUserName}`
+          : `Earned Gift '${g.giftName}' (x${g.quantity}) from ${otherUserName}`,
         actionType: isSender ? 'GIFT SENT' : 'GIFT EARNED',
-        otherUser: otherUser ? {
-          id: otherUser.id,
-          name: otherUser.name || g.receiverName || 'User',
-          displayPicture: otherUser.displayPicture
-        } : undefined,
+        otherUser: {
+          id: otherUserId || (isSender ? 'RECEIVER' : 'SENDER'),
+          name: otherUserName,
+          displayPicture: otherUserAvatar
+        },
         coinsImpact: isSender ? -(g.coinsSpent || 0) : (g.coinsSpent || 0),
         giftImage: g.giftImage,
         giftName: g.giftName,
         quantity: g.quantity,
-        details: `Module: ${g.type} | Room: ${g.roomTitle || g.roomId || 'Direct Chat'}`,
+        details: `Location: ${roomInfo} | Mode: ${cleanType}`,
         status: 'COMPLETED'
       });
     });
 
-    // 6. Transactions
+    // 6. Transactions & Ledger (Recharge, Lucky Wins, Game Earnings, Purchases)
     transactions.forEach((tx: any) => {
       const isSender = tx.senderId === user.id;
       const meta = getDateMeta(tx.createdAt);
       const isGooglePlay = tx.metadata?.provider === 'google_play' || tx.senderId === 'GOOGLE_PLAY_STORE';
       const orderId = tx.metadata?.orderId;
+      const isLuckyReward = tx.type === 'LUCKY_GIFT_REWARD' || tx.type === 'LUCKY_WIN';
+      const isLuckyPlay = tx.type === 'LUCKY_PLAY';
+      const isGame = tx.type?.toLowerCase().includes('game') || tx.type?.toLowerCase().includes('sud');
+      const isMall = tx.type === 'MALL_PURCHASE' || tx.type === 'BUY_FRAME';
+
+      let moduleName = 'Wallet Ledger';
+      let title = `Wallet ${tx.type?.toUpperCase() || 'TRANSACTION'}`;
+      let actionType = isSender ? 'DEBIT' : 'CREDIT';
+      let otherUserObj = isSender ? tx.receiver : tx.sender;
+
+      if (isGooglePlay) {
+        moduleName = 'Google Play Recharge';
+        title = `Google Play Recharge (+${tx.amount?.toLocaleString()} Coins)`;
+        actionType = 'RECHARGE';
+        otherUserObj = { id: 'GOOGLE_PLAY', name: 'Google Play Store' };
+      } else if (isLuckyReward) {
+        moduleName = 'Lucky Gift Win';
+        title = `🎉 Lucky Gift Reward Won (+${tx.amount?.toLocaleString()} Coins)`;
+        actionType = 'LUCKY WIN';
+        otherUserObj = { id: 'LUCKY_SYSTEM', name: 'Lucky Gift Box' };
+      } else if (isLuckyPlay) {
+        moduleName = 'Lucky Gift Send';
+        title = `Sent Lucky Gift (Price: ${tx.amount?.toLocaleString()} Coins)`;
+        actionType = 'LUCKY PLAY';
+        otherUserObj = tx.receiver || { id: 'AUDIENCE', name: 'Room Audience / Host' };
+      } else if (isGame) {
+        moduleName = 'Game Earnings';
+        title = `🎮 Game Earning / Win (+${tx.amount?.toLocaleString()} Coins)`;
+        actionType = 'GAME WIN';
+        otherUserObj = { id: 'GAME', name: tx.metadata?.gameName || 'Game Platform' };
+      } else if (isMall) {
+        moduleName = 'Store / Mall';
+        title = `Purchased Store Item / Frame (-${tx.amount?.toLocaleString()} Coins)`;
+        actionType = 'MALL ITEM';
+        otherUserObj = { id: 'STORE', name: 'Item Store' };
+      } else if (tx.type === 'GIFT') {
+        moduleName = 'Gift Transfer';
+        title = isSender ? `Gift Payment to ${tx.receiver?.name || 'Receiver'}` : `Gift Earning from ${tx.sender?.name || 'Sender'}`;
+      }
+
       events.push({
         id: `tx_${tx.id}`,
         timestamp: meta.rawDate.getTime(),
@@ -303,11 +355,20 @@ const UserHistoryModal: React.FC<UserHistoryModalProps> = ({ user, onClose }) =>
         dateLabel: meta.dateLabel,
         timeLabel: meta.timeLabel,
         category: 'transaction',
-        moduleName: isGooglePlay ? 'Google Play In-App Recharge' : 'Wallet Ledger',
-        title: isGooglePlay ? `Google Play Recharge (+${tx.amount?.toLocaleString()} Coins)` : `Wallet ${tx.type?.toUpperCase() || 'TRANSACTION'}`,
-        actionType: isSender ? 'DEBIT' : 'CREDIT',
+        moduleName,
+        title,
+        actionType,
+        otherUser: otherUserObj ? {
+          id: otherUserObj.id || 'N/A',
+          name: otherUserObj.name || 'User',
+          displayPicture: otherUserObj.displayPicture
+        } : undefined,
         coinsImpact: isSender ? -(tx.amount || 0) : (tx.amount || 0),
-        details: isGooglePlay ? `Google Order ID: ${orderId || tx.id} | Product: ${tx.metadata?.productId || 'Coins'} | Status: ${tx.status}` : `Type: ${tx.type} | Status: ${tx.status}`,
+        details: isGooglePlay 
+          ? `Google Order ID: ${orderId || tx.id} | Product: ${tx.metadata?.productId || 'Coins'}` 
+          : isLuckyReward
+            ? `Gift: ${tx.metadata?.giftName || 'Lucky Gift'} | Base: ${tx.metadata?.luckyRewardBase || 0} + Bonus: ${tx.metadata?.luckyRewardBonus || 0} Coins`
+            : `Type: ${tx.type} | Room: ${tx.roomId || 'Direct'}`,
         status: tx.status
       });
     });
@@ -325,8 +386,13 @@ const UserHistoryModal: React.FC<UserHistoryModalProps> = ({ user, onClose }) =>
 
     allEvents.forEach((ev) => {
       // Filter by Category
-      if (categoryFilter !== 'all' && ev.category !== categoryFilter) {
-        return;
+      if (categoryFilter !== 'all') {
+        if (categoryFilter === 'gift') {
+          const isGiftRelated = ev.category === 'gift' || ev.actionType.includes('GIFT') || ev.actionType.includes('LUCKY') || ev.actionType.includes('GAME');
+          if (!isGiftRelated) return;
+        } else if (ev.category !== categoryFilter) {
+          return;
+        }
       }
 
       // Filter by Date Range
@@ -464,22 +530,6 @@ const UserHistoryModal: React.FC<UserHistoryModalProps> = ({ user, onClose }) =>
               style={{ background: 'rgba(139, 92, 246, 0.2)', border: '1px solid rgba(139, 92, 246, 0.4)', color: '#c084fc', width: '42px', height: '42px', borderRadius: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
             >
               <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
-            </button>
-
-            <button
-              onClick={async () => {
-                if (!window.confirm(`Are you sure you want to forcibly log out ${user.name || 'this user'} from the mobile app?`)) return;
-                try {
-                  await adminService.forceLogoutUser(user.id);
-                  toast.success(`User ${user.name || ''} forcibly logged out`);
-                } catch (err: any) {
-                  toast.error('Failed to log out user: ' + (err.response?.data?.message || err.message));
-                }
-              }}
-              title="Force Logout User Mobile Session"
-              style={{ background: 'rgba(239, 68, 68, 0.2)', border: '1px solid rgba(239, 68, 68, 0.4)', color: '#f87171', padding: '0 16px', height: '42px', borderRadius: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, fontSize: '0.85rem' }}
-            >
-              <LogOut size={16} /> Force Logout
             </button>
 
             <button 

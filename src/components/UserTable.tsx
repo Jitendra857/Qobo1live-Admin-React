@@ -504,15 +504,6 @@ const UserTable: React.FC<UserTableProps> = ({
 
                   <button 
                     type="button" 
-                    className="card-action-btn logout" 
-                    title="Force Logout Mobile Session & Terminate Broadcasts" 
-                    onClick={() => onForceLogout(user)}
-                  >
-                    <LogOut size={16} />
-                  </button>
-
-                  <button 
-                    type="button" 
                     className="card-action-btn edit" 
                     title="Edit User Profile" 
                     onClick={() => onEdit(user)}
@@ -662,14 +653,6 @@ const UserTable: React.FC<UserTableProps> = ({
                           </button>
                         )}
 
-                        <button 
-                          className="op-btn edit" 
-                          title="Force Logout User Mobile Session" 
-                          onClick={() => onForceLogout(user)} 
-                          style={{ background: 'rgba(245, 158, 11, 0.18)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.4)' }}
-                        >
-                          <LogOut size={18} />
-                        </button>
                         <button className="op-btn edit" title="Modify" onClick={() => onEdit(user)}>
                           <Edit2 size={18} />
                         </button>
