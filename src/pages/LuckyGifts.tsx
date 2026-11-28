@@ -39,6 +39,7 @@ const LuckyGifts: React.FC = () => {
         isLucky: true,
         luckyThreshold: '5',
         luckyRewardRate: '40',
+        winRate: '15',
         categoryId: '',
         animationUrl: '',
         status: 'active'
@@ -111,6 +112,7 @@ const LuckyGifts: React.FC = () => {
                 isLucky: true,
                 luckyThreshold: (gift.luckyThreshold || 5).toString(),
                 luckyRewardRate: (gift.luckyRewardRate !== null && gift.luckyRewardRate !== undefined ? gift.luckyRewardRate : 40).toString(),
+                winRate: (gift.winRate !== null && gift.winRate !== undefined ? gift.winRate : 15).toString(),
                 categoryId: gift.categoryId || defaultLuckyCat?.id || '',
                 animationUrl: gift.animationUrl || '',
                 status: gift.status || 'active'
@@ -124,6 +126,7 @@ const LuckyGifts: React.FC = () => {
                 isLucky: true,
                 luckyThreshold: '5',
                 luckyRewardRate: '40',
+                winRate: '15',
                 categoryId: defaultLuckyCat?.id || '',
                 animationUrl: '',
                 status: 'active'
@@ -166,6 +169,12 @@ const LuckyGifts: React.FC = () => {
             return;
         }
 
+        const winRateNum = parseFloat(formData.winRate);
+        if (isNaN(winRateNum) || winRateNum <= 0 || winRateNum > 100) {
+            toast.error('Win probability must be between 1% and 100%');
+            return;
+        }
+
         setIsSubmitting(true);
         const toastId = toast.loading(editingGift ? 'Updating Lucky Gift...' : 'Creating Lucky Gift...');
 
@@ -177,6 +186,7 @@ const LuckyGifts: React.FC = () => {
             data.append('isLucky', 'true');
             data.append('luckyThreshold', thresholdNum.toString());
             data.append('luckyRewardRate', rateNum.toString());
+            data.append('winRate', winRateNum.toString());
             data.append('status', formData.status || 'active');
 
             if (formData.categoryId) {
@@ -463,7 +473,7 @@ const LuckyGifts: React.FC = () => {
                                         border: '1px solid #a7f3d0'
                                     }}>
                                         <Zap size={12} color="#059669" />
-                                        {threshold} sends → Win {totalWin} Coins (+{rate}%)
+                                        {threshold} sends → Win {totalWin} Coins (+{rate}%) • {gift.winRate || 15}% Chance
                                     </div>
                                 </div>
 
@@ -496,6 +506,7 @@ const LuckyGifts: React.FC = () => {
                                 <th style={{ padding: '12px 16px' }}>Name</th>
                                 <th style={{ padding: '12px 16px' }}>Price</th>
                                 <th style={{ padding: '12px 16px' }}>Threshold</th>
+                                <th style={{ padding: '12px 16px' }}>Win Chance</th>
                                 <th style={{ padding: '12px 16px' }}>Bonus %</th>
                                 <th style={{ padding: '12px 16px' }}>Total Win Payout</th>
                                 <th style={{ padding: '12px 16px' }}>Category</th>
@@ -553,6 +564,11 @@ const LuckyGifts: React.FC = () => {
                                         <td style={{ padding: '10px 16px' }}>
                                             <span style={{ background: '#eff6ff', color: '#2563eb', padding: '3px 8px', borderRadius: '10px', fontSize: '12px', fontWeight: 600 }}>
                                                 {threshold} sends
+                                            </span>
+                                        </td>
+                                        <td style={{ padding: '10px 16px' }}>
+                                            <span style={{ background: '#fef3c7', color: '#b45309', padding: '3px 8px', borderRadius: '10px', fontSize: '12px', fontWeight: 600 }}>
+                                                {gift.winRate || 15}%
                                             </span>
                                         </td>
                                         <td style={{ padding: '10px 16px' }}>
@@ -695,6 +711,45 @@ const LuckyGifts: React.FC = () => {
                                     </div>
                                     <small style={{ color: '#94a3b8', fontSize: '11px', marginTop: '3px', display: 'block' }}>
                                         Bonus return on top of base cost
+                                    </small>
+                                </div>
+                            </div>
+
+                            {/* Win Probability & Daily Limit Criteria */}
+                            <div className="grid-row-premium" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginTop: '12px' }}>
+                                <div className="form-section">
+                                    <label className="input-label-premium">Win Probability (%) *</label>
+                                    <div className="input-wrapper-glass">
+                                        <input 
+                                            type="number" 
+                                            min="1"
+                                            max="100"
+                                            step="any"
+                                            className="premium-input-field"
+                                            placeholder="15"
+                                            value={formData.winRate}
+                                            onChange={e => setFormData({ ...formData, winRate: e.target.value })}
+                                            required
+                                        />
+                                    </div>
+                                    <small style={{ color: '#94a3b8', fontSize: '11px', marginTop: '3px', display: 'block' }}>
+                                        Chance to trigger win (prevents guaranteed win every time)
+                                    </small>
+                                </div>
+
+                                <div className="form-section">
+                                    <label className="input-label-premium">Daily Win Limit Per User</label>
+                                    <div className="input-wrapper-glass">
+                                        <input 
+                                            type="text" 
+                                            className="premium-input-field"
+                                            value="Max 2 wins / day"
+                                            disabled
+                                            style={{ background: '#f8fafc', color: '#64748b', cursor: 'not-allowed' }}
+                                        />
+                                    </div>
+                                    <small style={{ color: '#94a3b8', fontSize: '11px', marginTop: '3px', display: 'block' }}>
+                                        Auto-capped: User can win max 2 times per day
                                     </small>
                                 </div>
                             </div>
