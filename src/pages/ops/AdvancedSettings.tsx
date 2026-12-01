@@ -113,6 +113,14 @@ const AdvancedSettings: React.FC = () => {
               <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '8px', display: 'block' }}>CALL COMMISSION RATE (%)</label>
               <input type="number" value={settings.call_commission_rate || ''} onChange={(e) => setSettings({...settings, call_commission_rate: e.target.value})} onBlur={() => handleUpdate('call_commission_rate', settings.call_commission_rate)} style={{ width: '100%', background: 'var(--bg-secondary)', border: '1px solid var(--glass-border)', padding: '12px', borderRadius: '12px', color: 'var(--text-primary)' }} placeholder="e.g. 50" />
             </div>
+            <div className="form-group">
+              <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '8px', display: 'block' }}>LUCKY GIFT DAILY WIN LIMIT (WINS/DAY)</label>
+              <input type="number" min="0" value={settings.lucky_gift_max_daily_wins ?? 2} onChange={(e) => setSettings({...settings, lucky_gift_max_daily_wins: e.target.value})} onBlur={() => handleUpdate('lucky_gift_max_daily_wins', Number(settings.lucky_gift_max_daily_wins))} style={{ width: '100%', background: 'var(--bg-secondary)', border: '1px solid var(--glass-border)', padding: '12px', borderRadius: '12px', color: 'var(--text-primary)' }} placeholder="e.g. 2" />
+            </div>
+            <div className="form-group">
+              <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '8px', display: 'block' }}>LUCKY GIFT DEFAULT WIN PROBABILITY (%)</label>
+              <input type="number" min="1" max="100" step="any" value={settings.lucky_gift_default_win_rate ?? 15} onChange={(e) => setSettings({...settings, lucky_gift_default_win_rate: e.target.value})} onBlur={() => handleUpdate('lucky_gift_default_win_rate', Number(settings.lucky_gift_default_win_rate))} style={{ width: '100%', background: 'var(--bg-secondary)', border: '1px solid var(--glass-border)', padding: '12px', borderRadius: '12px', color: 'var(--text-primary)' }} placeholder="e.g. 15" />
+            </div>
           </div>
         </div>
 

@@ -31,6 +31,9 @@ const LuckyGifts: React.FC = () => {
     const [isDeleting, setIsDeleting] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [editingGift, setEditingGift] = useState<any>(null);
+    const [maxDailyWins, setMaxDailyWins] = useState<string>('2');
+    const [defaultWinRate, setDefaultWinRate] = useState<string>('15');
+    const [savingRules, setSavingRules] = useState(false);
 
     const [formData, setFormData] = useState<any>({
         name: '',
@@ -40,6 +43,7 @@ const LuckyGifts: React.FC = () => {
         luckyThreshold: '5',
         luckyRewardRate: '40',
         winRate: '15',
+        dailyWinLimit: '2',
         categoryId: '',
         animationUrl: '',
         status: 'active'
@@ -55,9 +59,10 @@ const LuckyGifts: React.FC = () => {
     const fetchLuckyGifts = async () => {
         try {
             setLoading(true);
-            const [luckyRes, catRes] = await Promise.allSettled([
+            const [luckyRes, catRes, settingsRes] = await Promise.allSettled([
                 adminService.getLuckyGifts(),
-                adminService.getCategories()
+                adminService.getCategories(),
+                adminService.getSettings()
             ]);
 
             if (luckyRes.status === 'fulfilled') {
@@ -79,11 +84,50 @@ const LuckyGifts: React.FC = () => {
             if (catRes.status === 'fulfilled') {
                 setCategories(catRes.value?.data?.data || []);
             }
+
+            if (settingsRes.status === 'fulfilled') {
+                const sData = settingsRes.value?.data?.data || {};
+                if (sData.lucky_gift_max_daily_wins !== undefined) {
+                    setMaxDailyWins(String(sData.lucky_gift_max_daily_wins));
+                }
+                if (sData.lucky_gift_default_win_rate !== undefined) {
+                    setDefaultWinRate(String(sData.lucky_gift_default_win_rate));
+                }
+            }
         } catch (err) {
             console.error('Failed fetching lucky gifts:', err);
             setGifts([]);
         } finally {
             setLoading(false);
+        }
+    };
+
+    const handleSaveGlobalRules = async (e?: React.FormEvent) => {
+        if (e) e.preventDefault();
+        const limitNum = parseInt(maxDailyWins, 10);
+        if (isNaN(limitNum) || limitNum < 0) {
+            toast.error('Daily win limit must be 0 or greater');
+            return;
+        }
+        const rateNum = parseFloat(defaultWinRate);
+        if (isNaN(rateNum) || rateNum <= 0 || rateNum > 100) {
+            toast.error('Default win probability must be between 1% and 100%');
+            return;
+        }
+        setSavingRules(true);
+        const toastId = toast.loading('Saving global lucky gift rules...');
+        try {
+            await Promise.all([
+                adminService.updateSetting({ key: 'lucky_gift_max_daily_wins', value: limitNum }),
+                adminService.updateSetting({ key: 'lucky_gift_default_win_rate', value: rateNum })
+            ]);
+            setMaxDailyWins(String(limitNum));
+            setDefaultWinRate(String(rateNum));
+            toast.success('Global lucky gift rules updated!', { id: toastId });
+        } catch (err: any) {
+            toast.error(err.response?.data?.message || 'Failed to save rules', { id: toastId });
+        } finally {
+            setSavingRules(false);
         }
     };
 
@@ -112,7 +156,8 @@ const LuckyGifts: React.FC = () => {
                 isLucky: true,
                 luckyThreshold: (gift.luckyThreshold || 5).toString(),
                 luckyRewardRate: (gift.luckyRewardRate !== null && gift.luckyRewardRate !== undefined ? gift.luckyRewardRate : 40).toString(),
-                winRate: (gift.winRate !== null && gift.winRate !== undefined ? gift.winRate : 15).toString(),
+                winRate: (gift.winRate !== null && gift.winRate !== undefined ? gift.winRate : defaultWinRate).toString(),
+                dailyWinLimit: maxDailyWins,
                 categoryId: gift.categoryId || defaultLuckyCat?.id || '',
                 animationUrl: gift.animationUrl || '',
                 status: gift.status || 'active'
@@ -126,7 +171,8 @@ const LuckyGifts: React.FC = () => {
                 isLucky: true,
                 luckyThreshold: '5',
                 luckyRewardRate: '40',
-                winRate: '15',
+                winRate: defaultWinRate || '15',
+                dailyWinLimit: maxDailyWins,
                 categoryId: defaultLuckyCat?.id || '',
                 animationUrl: '',
                 status: 'active'
@@ -175,6 +221,12 @@ const LuckyGifts: React.FC = () => {
             return;
         }
 
+        const dailyLimitNum = parseInt(formData.dailyWinLimit, 10);
+        if (isNaN(dailyLimitNum) || dailyLimitNum < 0) {
+            toast.error('Daily win limit must be 0 or greater');
+            return;
+        }
+
         setIsSubmitting(true);
         const toastId = toast.loading(editingGift ? 'Updating Lucky Gift...' : 'Creating Lucky Gift...');
 
@@ -203,6 +255,11 @@ const LuckyGifts: React.FC = () => {
 
             const action = editingGift ? 'edit' : 'add';
             await adminService.manageLuckyGift(action, data, editingGift?.id);
+
+            if (String(dailyLimitNum) !== String(maxDailyWins)) {
+                await adminService.updateSetting({ key: 'lucky_gift_max_daily_wins', value: dailyLimitNum });
+                setMaxDailyWins(String(dailyLimitNum));
+            }
 
             toast.success(editingGift ? 'Lucky Gift updated successfully!' : 'Lucky Gift created successfully!', { id: toastId });
             setIsModalOpen(false);
@@ -290,11 +347,71 @@ const LuckyGifts: React.FC = () => {
                 </div>
                 <div style={{ flex: 1, fontSize: '13px', color: '#475569', lineHeight: 1.5 }}>
                     <strong style={{ color: '#0f172a' }}>How Lucky Gifts Operate: </strong>
-                    When a user sends 1 or 2 times, standard coins are debited. When the user reaches the configured threshold 
-                    (e.g., <strong>5 sends at 10 coins = 50 coins</strong>), the bonus reward rate (e.g., <strong>40% = 20 coins</strong>) triggers instantly, 
-                    crediting <strong>50 + 20 = 70 coins</strong> directly back to the user's wallet!
+                    When a user hits the configured send threshold (e.g., <strong>5 sends at 10 coins = 50 coins</strong>), the system checks the <strong>Daily Win Limit ({maxDailyWins} wins/day)</strong> and runs a <strong>Win Probability roll</strong> (default <strong>{defaultWinRate}%</strong>). Only if both pass does the user win <strong>Base + Bonus %</strong> coins back!
                 </div>
             </div>
+
+            {/* Global Lucky Gift Rules (Live Editable) */}
+            <form onSubmit={handleSaveGlobalRules} style={{
+                background: '#fff',
+                border: '1px solid #e2e8f0',
+                borderRadius: '10px',
+                padding: '16px 20px',
+                marginBottom: '20px',
+                display: 'flex',
+                alignItems: 'flex-end',
+                justifyContent: 'space-between',
+                gap: '16px',
+                flexWrap: 'wrap'
+            }}>
+                <div style={{ display: 'flex', gap: '16px', flex: 1, minWidth: '280px', flexWrap: 'wrap' }}>
+                    <div style={{ flex: 1, minWidth: '200px' }}>
+                        <label className="input-label-premium" style={{ marginBottom: '6px', display: 'block' }}>
+                            Daily Win Limit Per User (Wins / Day)
+                        </label>
+                        <input
+                            type="number"
+                            min="0"
+                            className="premium-input-field"
+                            value={maxDailyWins}
+                            onChange={(e) => setMaxDailyWins(e.target.value)}
+                            placeholder="2"
+                            required
+                        />
+                        <small style={{ color: '#64748b', fontSize: '11px', display: 'block', marginTop: '4px' }}>
+                            Max times a sender can win per day (0 = disable wins)
+                        </small>
+                    </div>
+                    <div style={{ flex: 1, minWidth: '200px' }}>
+                        <label className="input-label-premium" style={{ marginBottom: '6px', display: 'block' }}>
+                            Default Win Probability (%)
+                        </label>
+                        <input
+                            type="number"
+                            min="1"
+                            max="100"
+                            step="any"
+                            className="premium-input-field"
+                            value={defaultWinRate}
+                            onChange={(e) => setDefaultWinRate(e.target.value)}
+                            placeholder="15"
+                            required
+                        />
+                        <small style={{ color: '#64748b', fontSize: '11px', display: 'block', marginTop: '4px' }}>
+                            Fallback chance (%) when a gift has no custom win rate
+                        </small>
+                    </div>
+                </div>
+                <button
+                    type="submit"
+                    className="primary flex items-center gap-2"
+                    disabled={savingRules}
+                    style={{ height: '42px', padding: '0 20px', whiteSpace: 'nowrap' }}
+                >
+                    <Save size={16} />
+                    <span>{savingRules ? 'Saving...' : 'Save Global Rules'}</span>
+                </button>
+            </form>
 
             {/* Stats Row */}
             <div className="stats-row mb-6">
@@ -309,17 +426,17 @@ const LuckyGifts: React.FC = () => {
                 </div>
                 <div className="stat-card">
                     <div className="stat-info">
-                        <span className="label label-orange">Default Threshold</span>
-                        <span className="value" style={{ fontSize: '22px' }}>5 Times Combo</span>
+                        <span className="label label-orange">Daily Win Limit</span>
+                        <span className="value" style={{ fontSize: '22px' }}>Max {maxDailyWins} Wins / Day</span>
                     </div>
                     <div className="stat-icon">
-                        <Zap size={32} color="#dddfeb" />
+                        <Trophy size={32} color="#dddfeb" />
                     </div>
                 </div>
                 <div className="stat-card">
                     <div className="stat-info">
-                        <span className="label label-green">Standard Bonus Return</span>
-                        <span className="value" style={{ fontSize: '22px' }}>+40% Bonus (140% Total)</span>
+                        <span className="label label-green">Default Win Chance</span>
+                        <span className="value" style={{ fontSize: '22px' }}>{defaultWinRate}% Chance</span>
                     </div>
                     <div className="stat-icon">
                         <Percent size={32} color="#dddfeb" />
@@ -473,7 +590,7 @@ const LuckyGifts: React.FC = () => {
                                         border: '1px solid #a7f3d0'
                                     }}>
                                         <Zap size={12} color="#059669" />
-                                        {threshold} sends → Win {totalWin} Coins (+{rate}%) • {gift.winRate || 15}% Chance
+                                        {threshold} sends → Win {totalWin} Coins (+{rate}%) • {gift.winRate || defaultWinRate}% Chance
                                     </div>
                                 </div>
 
@@ -568,7 +685,7 @@ const LuckyGifts: React.FC = () => {
                                         </td>
                                         <td style={{ padding: '10px 16px' }}>
                                             <span style={{ background: '#fef3c7', color: '#b45309', padding: '3px 8px', borderRadius: '10px', fontSize: '12px', fontWeight: 600 }}>
-                                                {gift.winRate || 15}%
+                                                {gift.winRate || defaultWinRate}%
                                             </span>
                                         </td>
                                         <td style={{ padding: '10px 16px' }}>
@@ -738,18 +855,20 @@ const LuckyGifts: React.FC = () => {
                                 </div>
 
                                 <div className="form-section">
-                                    <label className="input-label-premium">Daily Win Limit Per User</label>
+                                    <label className="input-label-premium">Daily Win Limit Per User (Global) *</label>
                                     <div className="input-wrapper-glass">
                                         <input 
-                                            type="text" 
+                                            type="number"
+                                            min="0"
                                             className="premium-input-field"
-                                            value="Max 2 wins / day"
-                                            disabled
-                                            style={{ background: '#f8fafc', color: '#64748b', cursor: 'not-allowed' }}
+                                            placeholder="2"
+                                            value={formData.dailyWinLimit}
+                                            onChange={e => setFormData({ ...formData, dailyWinLimit: e.target.value })}
+                                            required
                                         />
                                     </div>
                                     <small style={{ color: '#94a3b8', fontSize: '11px', marginTop: '3px', display: 'block' }}>
-                                        Auto-capped: User can win max 2 times per day
+                                        Max wins per day across lucky gifts (0 = disabled)
                                     </small>
                                 </div>
                             </div>
