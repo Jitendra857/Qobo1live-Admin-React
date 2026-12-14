@@ -96,7 +96,8 @@ export const adminService = {
   getAdmins: () => api.get('/admin/admins'),
   manageAdmin: (action: string, data: any, id?: string) => 
     api.post(`/admin/admin-action?action=${action}${id ? `&id=${id}` : ''}`, data),
-  inviteSuperAdmin: (data: { email: string }) => api.post('/admin/invite-super-admin', data),
+  inviteSuperAdmin: (data: { email?: string }) => api.post('/admin/invite-super-admin', data),
+  createSuperAdminDirect: (data: any) => api.post('/admin/super-admin-create', data),
   getSuperAdminRequests: () => api.get('/admin/super-admin-requests'),
   processSuperAdminRequest: (data: { id: string; status: 'approved' | 'rejected' | 'email_dispatched'; feedback?: string }) => api.post('/admin/super-admin-process', data),
   deleteSuperAdminRequest: (id: string) => api.delete(`/admin/super-admin-request/${id}`),

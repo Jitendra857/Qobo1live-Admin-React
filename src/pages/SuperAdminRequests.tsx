@@ -2,13 +2,45 @@ import React, { useState, useEffect } from 'react';
 import { adminService, BACKEND_URL } from '../services/api';
 import { 
   ShieldCheck, Mail, Send, Eye, CheckCircle, XCircle, 
-  Search, FileText, UserPlus, MapPin, Phone, Calendar, AlertCircle, Trash2, Users
+  Search, FileText, UserPlus, MapPin, Phone, Calendar, AlertCircle, Trash2, Users,
+  Copy, Link2, Check, X
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import '../styles/UserManagement.css';
 
+const resolveUserPanelOrigin = (): string => {
+  const envUrl = String(import.meta.env.VITE_USER_PANEL_URL || '').trim().replace(/\/+$/, '');
+  if (envUrl) return envUrl;
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname.toLowerCase();
+    if (host.startsWith('qa-')) return 'https://qa-users.qobo1live.in';
+    if (host === 'localhost' || host === '127.0.0.1') return 'http://localhost:5174';
+  }
+  return 'https://users.qobo1live.in';
+};
+
+const ensureUserPanelInviteLink = (rawLink?: string, identifier?: string): string => {
+  const userPanelOrigin = resolveUserPanelOrigin();
+  const cleanId = identifier ? identifier.trim() : '';
+  if (rawLink) {
+    try {
+      const parsed = new URL(rawLink);
+      // Force User Panel origin if backend or proxy returned an admin domain
+      if (!parsed.origin.includes('users.qobo1live.in') && !parsed.origin.includes('localhost:5174')) {
+        return `${userPanelOrigin}${parsed.pathname}${parsed.search}`;
+      }
+      return rawLink;
+    } catch {
+      // Fallback below
+    }
+  }
+  return cleanId
+    ? `${userPanelOrigin}/apply-super-admin?email=${encodeURIComponent(cleanId)}`
+    : `${userPanelOrigin}/apply-super-admin`;
+};
+
 const SuperAdminRequests: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'requests' | 'users'>('requests');
+  const [activeTab, setActiveTab] = useState<'requests' | 'users' | 'super_admins'>('requests');
   
   // Requests State
   const [requests, setRequests] = useState<any[]>([]);
@@ -20,9 +52,32 @@ const SuperAdminRequests: React.FC = () => {
   const [usersLoading, setUsersLoading] = useState(false);
   const [userSearchTerm, setUserSearchTerm] = useState('');
 
+  // Active Super Admins State
+  const [superAdmins, setSuperAdmins] = useState<any[]>([]);
+  const [superAdminsLoading, setSuperAdminsLoading] = useState(false);
+
   // Invite state
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviting, setInviting] = useState(false);
+  const [generatedLink, setGeneratedLink] = useState('');
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  // Add Super Admin Modal State (Direct Add vs Invite Link)
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [addModalTab, setAddModalTab] = useState<'direct' | 'link'>('direct');
+  const [directForm, setDirectForm] = useState({
+    fullName: '',
+    email: '',
+    countryCode: '+91',
+    phone: '',
+    country: 'India',
+    state: '',
+    password: '',
+    confirmPassword: ''
+  });
+  const [creatingDirect, setCreatingDirect] = useState(false);
+  const [modalInviteIdentifier, setModalInviteIdentifier] = useState('');
+  const [modalGeneratedLink, setModalGeneratedLink] = useState('');
 
   // Reject / Modal State
   const [selectedReq, setSelectedReq] = useState<any>(null);
@@ -48,13 +103,26 @@ const SuperAdminRequests: React.FC = () => {
     try {
       setUsersLoading(true);
       const res = await adminService.getUsers(userSearchTerm);
-      // Ensure we format / extract list correctly
       setUsers(res.data.data || res.data || []);
     } catch (err: any) {
       console.error(err);
       toast.error('Failed to load registered user list.');
     } finally {
       setUsersLoading(false);
+    }
+  };
+
+  const fetchSuperAdmins = async () => {
+    try {
+      setSuperAdminsLoading(true);
+      const res = await adminService.getAdmins();
+      const all = res.data?.data || res.data || [];
+      setSuperAdmins(all.filter((a: any) => a.role === 'super_admin'));
+    } catch (err: any) {
+      console.error(err);
+      toast.error('Failed to load active Super Admins.');
+    } finally {
+      setSuperAdminsLoading(false);
     }
   };
 
@@ -65,24 +133,33 @@ const SuperAdminRequests: React.FC = () => {
   useEffect(() => {
     if (activeTab === 'users') {
       fetchUsers();
+    } else if (activeTab === 'super_admins') {
+      fetchSuperAdmins();
     }
   }, [activeTab, userSearchTerm]);
 
-  const handleSendInvite = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inviteEmail.trim()) return;
+  const copyToClipboard = async (text: string) => {
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(text).catch(() => {});
+    }
+  };
 
+  const handleGenerateInviteLink = async (identifier?: string, forModal = false) => {
     setInviting(true);
     try {
-      const res = await adminService.inviteSuperAdmin({ email: inviteEmail.trim().toLowerCase() });
-      const link = res.data?.data?.inviteLink;
-      if (link && navigator.clipboard) {
-        await navigator.clipboard.writeText(link).catch(() => {});
-        toast.success(`Invite link created & copied to clipboard! (No email sent)`);
+      const cleanId = identifier ? identifier.trim() : '';
+      const res = await adminService.inviteSuperAdmin({ email: cleanId });
+      const link = ensureUserPanelInviteLink(res.data?.data?.inviteLink, cleanId);
+      await copyToClipboard(link);
+      if (forModal) {
+        setModalGeneratedLink(link);
       } else {
-        toast.success(`Invite link generated successfully! (No email sent)`);
+        setGeneratedLink(link);
+        setCopiedLink(true);
+        setTimeout(() => setCopiedLink(false), 2500);
+        setInviteEmail('');
       }
-      setInviteEmail('');
+      toast.success('User Panel invite link generated & copied to clipboard!');
     } catch (err: any) {
       console.error(err);
       toast.error(err.response?.data?.message || 'Failed to generate invitation link.');
@@ -91,20 +168,75 @@ const SuperAdminRequests: React.FC = () => {
     }
   };
 
+  const handleSendInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await handleGenerateInviteLink(inviteEmail, false);
+  };
+
+  const handleDirectCreateSuperAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!directForm.fullName.trim()) {
+      toast.error('Full Name is required.');
+      return;
+    }
+    if (!directForm.email.trim() && !directForm.phone.trim()) {
+      toast.error('Please enter an Email or Mobile Number.');
+      return;
+    }
+    if (!directForm.password || directForm.password.length < 6) {
+      toast.error('Password must be at least 6 characters.');
+      return;
+    }
+    if (directForm.password !== directForm.confirmPassword) {
+      toast.error('Passwords do not match.');
+      return;
+    }
+
+    setCreatingDirect(true);
+    try {
+      await adminService.createSuperAdminDirect({
+        fullName: directForm.fullName.trim(),
+        email: directForm.email.trim().toLowerCase(),
+        countryCode: directForm.countryCode,
+        phone: directForm.phone.replace(/\D/g, ''),
+        country: directForm.country.trim() || 'India',
+        state: directForm.state.trim(),
+        password: directForm.password
+      });
+      toast.success(`Super Admin '${directForm.fullName.trim()}' added directly & activated!`);
+      setDirectForm({
+        fullName: '',
+        email: '',
+        countryCode: '+91',
+        phone: '',
+        country: 'India',
+        state: '',
+        password: '',
+        confirmPassword: ''
+      });
+      setShowAddModal(false);
+      fetchRequests();
+      fetchSuperAdmins();
+      setActiveTab('super_admins');
+    } catch (err: any) {
+      console.error(err);
+      toast.error(err.response?.data?.message || 'Failed to add Super Admin directly.');
+    } finally {
+      setCreatingDirect(false);
+    }
+  };
+
   const handleInviteUser = async (userEmail: string) => {
     if (!userEmail) {
-      toast.error('User does not have a registered email address.');
+      toast.error('User does not have a registered email or phone.');
       return;
     }
     try {
-      const res = await adminService.inviteSuperAdmin({ email: userEmail.trim().toLowerCase() });
-      const link = res.data?.data?.inviteLink;
-      if (link && navigator.clipboard) {
-        await navigator.clipboard.writeText(link).catch(() => {});
-        toast.success(`Invite link copied to clipboard! (No email sent)`);
-      } else {
-        toast.success(`Invite link generated! (No email sent)`);
-      }
+      const cleanId = userEmail.trim();
+      const res = await adminService.inviteSuperAdmin({ email: cleanId });
+      const link = ensureUserPanelInviteLink(res.data?.data?.inviteLink, cleanId);
+      await copyToClipboard(link);
+      toast.success('User Panel invite link copied to clipboard!');
     } catch (err: any) {
       console.error(err);
       toast.error(err.response?.data?.message || 'Failed to generate invitation link.');
@@ -136,6 +268,7 @@ const SuperAdminRequests: React.FC = () => {
       setSelectedReq(null);
       setFeedback('');
       fetchRequests();
+      if (status === 'approved') fetchSuperAdmins();
     } catch (err: any) {
       console.error(err);
       toast.error(err.response?.data?.message || 'Failed to update application request.');
@@ -146,15 +279,12 @@ const SuperAdminRequests: React.FC = () => {
 
   const handleDispatchFromCard = async (req: any) => {
     try {
-      const res = await adminService.inviteSuperAdmin({ email: req.email });
+      const identifier = req.email || req.phone || '';
+      const res = await adminService.inviteSuperAdmin({ email: identifier });
       await handleProcessRequest(req.id, 'email_dispatched');
-      const link = res.data?.data?.inviteLink;
-      if (link && navigator.clipboard) {
-        await navigator.clipboard.writeText(link).catch(() => {});
-        toast.success(`Invite link generated & copied to clipboard! (No email sent)`);
-      } else {
-        toast.success(`Invite link generated! (No email sent)`);
-      }
+      const link = ensureUserPanelInviteLink(res.data?.data?.inviteLink, identifier);
+      await copyToClipboard(link);
+      toast.success('User Panel invite link generated & copied to clipboard!');
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Failed to generate application link.');
     }
@@ -182,20 +312,46 @@ const SuperAdminRequests: React.FC = () => {
     <div className="user-management fade-in" style={{ padding: '30px', maxWidth: '1400px', margin: '0 auto' }}>
       
       {/* Premium Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '30px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '30px' }}>
         <div>
           <h2 style={{ fontSize: '2.2rem', fontWeight: 900, color: '#0f172a', letterSpacing: '-0.02em', display: 'flex', alignItems: 'center', gap: '12px' }}>
             <ShieldCheck size={36} color="#6366f1" />
             Super Admin Hub
           </h2>
           <p style={{ color: '#64748b', fontSize: '1.05rem', marginTop: '8px' }}>
-            Verify credentials, review identities, and manage invite protocols with high security.
+            Add Super Admins directly, send User Panel request links, and approve incoming applications.
           </p>
         </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setAddModalTab('direct');
+            setModalGeneratedLink('');
+            setShowAddModal(true);
+          }}
+          style={{
+            background: 'linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)',
+            color: '#ffffff',
+            border: 'none',
+            padding: '13px 22px',
+            borderRadius: '12px',
+            fontWeight: 800,
+            fontSize: '0.95rem',
+            cursor: 'pointer',
+            boxShadow: '0 8px 20px -4px rgba(99, 102, 241, 0.4)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            transition: 'all 0.2s'
+          }}
+        >
+          <UserPlus size={18} /> Add Super Admin
+        </button>
       </div>
 
       {/* Tabs */}
-      <div style={{ display: 'flex', gap: '12px', borderBottom: '2px solid #e2e8f0', marginBottom: '30px', paddingBottom: '2px' }}>
+      <div style={{ display: 'flex', gap: '12px', borderBottom: '2px solid #e2e8f0', marginBottom: '30px', paddingBottom: '2px', flexWrap: 'wrap' }}>
         <button 
           onClick={() => setActiveTab('requests')}
           style={{
@@ -214,6 +370,15 @@ const SuperAdminRequests: React.FC = () => {
         >
           <Users size={18} /> User Directory (Invite List)
         </button>
+        <button 
+          onClick={() => setActiveTab('super_admins')}
+          style={{
+            padding: '12px 24px', background: 'transparent', border: 'none', borderBottom: activeTab === 'super_admins' ? '3px solid #6366f1' : '3px solid transparent',
+            color: activeTab === 'super_admins' ? '#6366f1' : '#64748b', fontWeight: 800, fontSize: '1rem', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', alignItems: 'center', gap: '8px'
+          }}
+        >
+          <ShieldCheck size={18} /> Active Super Admins
+        </button>
       </div>
 
       {activeTab === 'requests' ? (
@@ -230,20 +395,22 @@ const SuperAdminRequests: React.FC = () => {
               overflow: 'hidden'
             }}>
               <div style={{ position: 'absolute', top: '-20px', right: '-20px', width: '100px', height: '100px', background: 'radial-gradient(circle, rgba(99,102,241,0.1) 0%, rgba(255,255,255,0) 70%)', borderRadius: '50%' }}></div>
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: '#1e293b', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Send size={18} color="#6366f1" /> Dispatch Application Link
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: '#1e293b', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Send size={18} color="#6366f1" /> Dispatch User Panel Request Link
               </h3>
-              <form onSubmit={handleSendInvite} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <p style={{ fontSize: '0.82rem', color: '#64748b', marginBottom: '14px' }}>
+                Generates a User Panel form link (<strong>{resolveUserPanelOrigin()}/apply-super-admin</strong>) for approval requests.
+              </p>
+              <form onSubmit={handleSendInvite} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                 <div style={{ position: 'relative' }}>
                   <div style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }}>
                     <Mail size={18} />
                   </div>
                   <input 
                     type="text"
-                    placeholder="Enter prospective super admin phone or identifier..." 
+                    placeholder="Optional: email or phone (or leave blank for general link)" 
                     value={inviteEmail}
                     onChange={(e) => setInviteEmail(e.target.value)}
-                    required
                     style={{
                       width: '100%',
                       padding: '14px 16px 14px 44px',
@@ -280,9 +447,26 @@ const SuperAdminRequests: React.FC = () => {
                     gap: '8px'
                   }}
                 >
-                  {inviting ? 'Generating...' : <><UserPlus size={18} /> Generate & Copy Invite Link</>}
+                  {inviting ? 'Generating...' : <><Link2 size={18} /> Generate & Copy User Panel Link</>}
                 </button>
               </form>
+              {generatedLink && (
+                <div style={{ marginTop: '14px', padding: '10px 12px', borderRadius: '10px', background: '#f1f5f9', border: '1px solid #cbd5e1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                  <span style={{ fontSize: '0.78rem', color: '#1e293b', wordBreak: 'break-all', fontWeight: 600 }}>{generatedLink}</span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await copyToClipboard(generatedLink);
+                      setCopiedLink(true);
+                      toast.success('Copied User Panel link!');
+                      setTimeout(() => setCopiedLink(false), 2000);
+                    }}
+                    style={{ flexShrink: 0, padding: '6px 10px', borderRadius: '8px', border: 'none', background: '#6366f1', color: '#fff', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    {copiedLink ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy</>}
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Filter Controls */}
@@ -492,7 +676,7 @@ const SuperAdminRequests: React.FC = () => {
             </div>
           )}
         </>
-      ) : (
+      ) : activeTab === 'users' ? (
         <>
           {/* User Directory Tab content */}
           <div style={{ background: '#ffffff', borderRadius: '16px', padding: '28px', border: '1px solid #e2e8f0', boxShadow: '0 4px 20px -5px rgba(0,0,0,0.05)', marginBottom: '30px' }}>
@@ -574,6 +758,266 @@ const SuperAdminRequests: React.FC = () => {
             </div>
           )}
         </>
+      ) : (
+        <>
+          {/* Active Super Admins Tab content */}
+          {superAdminsLoading ? (
+            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '60px', color: '#64748b', fontWeight: 600, fontSize: '1.1rem' }}>
+              <div className="spinner" style={{ borderTopColor: '#6366f1', width: '24px', height: '24px', marginRight: '10px', borderRadius: '50%', border: '3px solid rgba(99, 102, 241, 0.2)', borderTop: '3px solid #6366f1', animation: 'spin 1s linear infinite' }}></div>
+              Loading active Super Admins...
+            </div>
+          ) : (
+            <div style={{ background: '#ffffff', borderRadius: '16px', border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 4px 15px -5px rgba(0,0,0,0.05)' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                <thead>
+                  <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                    <th style={{ padding: '16px 24px', color: '#475569', fontWeight: 800, fontSize: '0.85rem' }}>Name</th>
+                    <th style={{ padding: '16px 24px', color: '#475569', fontWeight: 800, fontSize: '0.85rem' }}>Email</th>
+                    <th style={{ padding: '16px 24px', color: '#475569', fontWeight: 800, fontSize: '0.85rem' }}>Phone</th>
+                    <th style={{ padding: '16px 24px', color: '#475569', fontWeight: 800, fontSize: '0.85rem' }}>Country</th>
+                    <th style={{ padding: '16px 24px', color: '#475569', fontWeight: 800, fontSize: '0.85rem' }}>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {superAdmins.map((sa: any) => (
+                    <tr key={sa.id} style={{ borderBottom: '1px solid #f1f5f9', transition: 'all 0.2s' }} className="table-row-hover">
+                      <td style={{ padding: '16px 24px', color: '#0f172a', fontWeight: 700 }}>{sa.name || 'Super Admin'}</td>
+                      <td style={{ padding: '16px 24px', color: '#475569' }}>{sa.email || '-'}</td>
+                      <td style={{ padding: '16px 24px', color: '#475569' }}>{sa.whatsapp || sa.phone || '-'}</td>
+                      <td style={{ padding: '16px 24px', color: '#475569' }}>{sa.country || '-'}</td>
+                      <td style={{ padding: '16px 24px' }}>
+                        <span style={{
+                          padding: '4px 10px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase',
+                          background: sa.status === 'active' ? '#dcfce7' : '#fee2e2',
+                          color: sa.status === 'active' ? '#15803d' : '#b91c1c'
+                        }}>
+                          {sa.status || 'active'}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                  {superAdmins.length === 0 && (
+                    <tr>
+                      <td colSpan={5} style={{ padding: '40px 24px', textAlign: 'center', color: '#64748b' }}>
+                        No Super Admins found. Click "+ Add Super Admin" to create one.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Add Super Admin Modal (Direct Add or User Panel Invite Link) */}
+      {showAddModal && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '20px' }} onClick={() => setShowAddModal(false)}>
+          <div style={{ background: '#ffffff', borderRadius: '18px', maxWidth: '580px', width: '100%', maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.3)' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ padding: '22px 26px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ fontSize: '1.25rem', fontWeight: 900, color: '#0f172a', margin: 0, display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <UserPlus size={22} color="#6366f1" /> Add Super Admin
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAddModal(false)}
+                style={{ background: '#f1f5f9', border: 'none', color: '#475569', width: '32px', height: '32px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Modal Mode Switcher */}
+            <div style={{ display: 'flex', gap: '10px', padding: '16px 26px 0' }}>
+              <button
+                type="button"
+                onClick={() => setAddModalTab('direct')}
+                style={{
+                  flex: 1, padding: '11px 14px', borderRadius: '10px', fontWeight: 800, fontSize: '0.88rem', cursor: 'pointer',
+                  border: addModalTab === 'direct' ? '2px solid #6366f1' : '1px solid #e2e8f0',
+                  background: addModalTab === 'direct' ? '#eef2ff' : '#f8fafc',
+                  color: addModalTab === 'direct' ? '#4338ca' : '#64748b'
+                }}
+              >
+                Direct Add (No Approval)
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddModalTab('link')}
+                style={{
+                  flex: 1, padding: '11px 14px', borderRadius: '10px', fontWeight: 800, fontSize: '0.88rem', cursor: 'pointer',
+                  border: addModalTab === 'link' ? '2px solid #6366f1' : '1px solid #e2e8f0',
+                  background: addModalTab === 'link' ? '#eef2ff' : '#f8fafc',
+                  color: addModalTab === 'link' ? '#4338ca' : '#64748b'
+                }}
+              >
+                Generate User Panel Link
+              </button>
+            </div>
+
+            <div style={{ padding: '22px 26px 26px' }}>
+              {addModalTab === 'direct' ? (
+                <form onSubmit={handleDirectCreateSuperAdmin} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div style={{ padding: '10px 14px', borderRadius: '10px', background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#065f46', fontSize: '0.84rem', fontWeight: 600 }}>
+                    Added directly by Admin — activates immediately without any approval request.
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
+                    <div style={{ gridColumn: '1 / -1' }}>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#475569', marginBottom: '5px' }}>FULL NAME *</label>
+                      <input
+                        type="text"
+                        required
+                        value={directForm.fullName}
+                        onChange={(e) => setDirectForm({ ...directForm, fullName: e.target.value })}
+                        placeholder="Enter full name"
+                        style={{ width: '100%', padding: '11px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.92rem', color: '#0f172a', outline: 'none' }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#475569', marginBottom: '5px' }}>EMAIL ADDRESS</label>
+                      <input
+                        type="email"
+                        value={directForm.email}
+                        onChange={(e) => setDirectForm({ ...directForm, email: e.target.value })}
+                        placeholder="superadmin@example.com"
+                        style={{ width: '100%', padding: '11px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.92rem', color: '#0f172a', outline: 'none' }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#475569', marginBottom: '5px' }}>MOBILE NUMBER *</label>
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <input
+                          type="text"
+                          value={directForm.countryCode}
+                          onChange={(e) => setDirectForm({ ...directForm, countryCode: e.target.value })}
+                          style={{ width: '64px', padding: '11px 8px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.9rem', color: '#0f172a', outline: 'none' }}
+                        />
+                        <input
+                          type="text"
+                          required
+                          value={directForm.phone}
+                          onChange={(e) => setDirectForm({ ...directForm, phone: e.target.value.replace(/\D/g, '') })}
+                          placeholder="10-digit phone"
+                          style={{ flex: 1, minWidth: 0, padding: '11px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.92rem', color: '#0f172a', outline: 'none' }}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#475569', marginBottom: '5px' }}>COUNTRY</label>
+                      <input
+                        type="text"
+                        value={directForm.country}
+                        onChange={(e) => setDirectForm({ ...directForm, country: e.target.value })}
+                        placeholder="India"
+                        style={{ width: '100%', padding: '11px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.92rem', color: '#0f172a', outline: 'none' }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#475569', marginBottom: '5px' }}>STATE / REGION</label>
+                      <input
+                        type="text"
+                        value={directForm.state}
+                        onChange={(e) => setDirectForm({ ...directForm, state: e.target.value })}
+                        placeholder="Optional"
+                        style={{ width: '100%', padding: '11px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.92rem', color: '#0f172a', outline: 'none' }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#475569', marginBottom: '5px' }}>PASSWORD *</label>
+                      <input
+                        type="password"
+                        required
+                        value={directForm.password}
+                        onChange={(e) => setDirectForm({ ...directForm, password: e.target.value })}
+                        placeholder="Min 6 characters"
+                        style={{ width: '100%', padding: '11px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.92rem', color: '#0f172a', outline: 'none' }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#475569', marginBottom: '5px' }}>CONFIRM PASSWORD *</label>
+                      <input
+                        type="password"
+                        required
+                        value={directForm.confirmPassword}
+                        onChange={(e) => setDirectForm({ ...directForm, confirmPassword: e.target.value })}
+                        placeholder="Re-enter password"
+                        style={{ width: '100%', padding: '11px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.92rem', color: '#0f172a', outline: 'none' }}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddModal(false)}
+                      style={{ padding: '11px 18px', borderRadius: '10px', border: 'none', background: '#f1f5f9', color: '#475569', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={creatingDirect}
+                      style={{ padding: '11px 22px', borderRadius: '10px', border: 'none', background: 'linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)', color: '#fff', fontWeight: 700, cursor: creatingDirect ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
+                    >
+                      <ShieldCheck size={17} /> {creatingDirect ? 'Adding...' : 'Add Super Admin Directly'}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div style={{ padding: '10px 14px', borderRadius: '10px', background: '#eef2ff', border: '1px solid #c7d2fe', color: '#3730a3', fontSize: '0.84rem', fontWeight: 600 }}>
+                    Generates a User Panel form link (<strong>{resolveUserPanelOrigin()}/apply-super-admin</strong>). Submitted requests come to Onboarding Requests for your approval.
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#475569', marginBottom: '6px' }}>
+                      EMAIL OR PHONE (OPTIONAL)
+                    </label>
+                    <input
+                      type="text"
+                      value={modalInviteIdentifier}
+                      onChange={(e) => setModalInviteIdentifier(e.target.value)}
+                      placeholder="Leave blank for general link, or enter email / phone..."
+                      style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.92rem', color: '#0f172a', outline: 'none' }}
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={inviting}
+                    onClick={() => handleGenerateInviteLink(modalInviteIdentifier, true)}
+                    style={{ padding: '13px', borderRadius: '10px', border: 'none', background: 'linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)', color: '#fff', fontWeight: 700, cursor: inviting ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                  >
+                    <Link2 size={17} /> {inviting ? 'Generating...' : 'Generate & Copy User Panel Link'}
+                  </button>
+
+                  {modalGeneratedLink && (
+                    <div style={{ padding: '12px', borderRadius: '10px', background: '#f8fafc', border: '1px solid #cbd5e1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                      <span style={{ fontSize: '0.82rem', color: '#0f172a', wordBreak: 'break-all', fontWeight: 600 }}>{modalGeneratedLink}</span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await copyToClipboard(modalGeneratedLink);
+                          toast.success('Copied User Panel link!');
+                        }}
+                        style={{ flexShrink: 0, padding: '7px 12px', borderRadius: '8px', border: 'none', background: '#6366f1', color: '#fff', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px' }}
+                      >
+                        <Copy size={14} /> Copy
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Reject Modal */}
