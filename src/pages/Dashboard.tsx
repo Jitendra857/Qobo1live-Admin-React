@@ -120,6 +120,24 @@ const Dashboard: React.FC = () => {
         path: '/super-admin-forms'
       },
       { 
+        label: 'TOTAL BADYS (BD)', 
+        value: stats?.totalBadys ?? 0, 
+        sub: `${stats?.pendingBadys ?? 0} Pending Approvals`, 
+        change: 'BD Network', 
+        color: 'blue', 
+        icon: <UserCheck size={26} />,
+        path: '/bady-management'
+      },
+      { 
+        label: 'MONITOR & CS STAFF', 
+        value: stats?.totalPortalStaff ?? 0, 
+        sub: 'User Panel Staff', 
+        change: 'Scoped Access', 
+        color: 'purple', 
+        icon: <ShieldAlert size={26} />,
+        path: '/super-admin-forms'
+      },
+      { 
         label: 'TOTAL TASK', 
         value: stats?.totalTasks ?? 0, 
         sub: 'Daily & Dynamic Tasks', 

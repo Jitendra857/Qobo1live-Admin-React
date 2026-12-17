@@ -23,23 +23,26 @@ const PerformanceTracking: React.FC = () => {
   const [selectedAgencyFilter, setSelectedAgencyFilter] = useState('all');
   const [sortBy, setSortBy] = useState<'duration' | 'commission' | 'assets' | 'name'>('duration');
   
-  // Super Admin filtering
+  // Super Admin & Bady filtering
   const [superAdmins, setSuperAdmins] = useState<any[]>([]);
   const [selectedSuperAdmin, setSelectedSuperAdmin] = useState<string>('all');
+  const [badys, setBadys] = useState<any[]>([]);
+  const [selectedBady, setSelectedBady] = useState<string>('all');
 
   // Chart controls
   const [chartMetric, setChartMetric] = useState<'duration' | 'commission' | 'assets'>('duration');
   const [chartType, setChartType] = useState<'area' | 'bar'>('area');
 
-  const fetchTracking = async (adminFilter = selectedSuperAdmin) => {
+  const fetchTracking = async (adminFilter = selectedSuperAdmin, badyFilter = selectedBady) => {
     try {
       setLoading(true);
-      const [agenciesRes, hostsRes, directAgenciesRes, directHostsRes, adminsRes] = await Promise.allSettled([
-        adminService.getAgencyTracking(adminFilter),
-        adminService.getHostTracking(adminFilter),
-        adminService.getAgencies(adminFilter),
-        adminService.getHosts(adminFilter),
-        adminService.getSuperAdmins()
+      const [agenciesRes, hostsRes, directAgenciesRes, directHostsRes, adminsRes, badysRes] = await Promise.allSettled([
+        adminService.getAgencyTracking(adminFilter, badyFilter),
+        adminService.getHostTracking(adminFilter, badyFilter),
+        adminService.getAgencies(adminFilter, badyFilter),
+        adminService.getHosts(adminFilter, undefined, badyFilter),
+        adminService.getSuperAdmins(),
+        adminService.getBadys({ status: 'all', superAdmin: adminFilter !== 'all' ? adminFilter : undefined })
       ]);
       
       let agencyData: any[] = agenciesRes.status === 'fulfilled' && agenciesRes.value?.data?.data ? agenciesRes.value.data.data : [];
@@ -48,6 +51,9 @@ const PerformanceTracking: React.FC = () => {
       if (adminsRes.status === 'fulfilled') {
         const adminList = adminsRes.value?.data?.data || [];
         setSuperAdmins(adminList.filter((a: any) => a.role === 'super_admin'));
+      }
+      if (badysRes.status === 'fulfilled') {
+        setBadys(badysRes.value?.data?.data || []);
       }
 
       // Supplement from agency-list and host-list if tracking endpoints returned partial data
@@ -93,7 +99,7 @@ const PerformanceTracking: React.FC = () => {
       }
 
       // If database is completely brand new with 0 records and no specific filter, provide realistic preview records
-      if (adminFilter === 'all' && agencyData.length === 0 && hostData.length === 0) {
+      if (adminFilter === 'all' && badyFilter === 'all' && agencyData.length === 0 && hostData.length === 0) {
         agencyData = [
           { id: '1', name: 'Alpha Creators', code: 'ALP01', status: 'active', commissionRate: 0.10, totalHosts: 12, totalStreamSeconds: 432000, totalCommission: 4500.50, ownerName: 'Vikram Singh' },
           { id: '2', name: 'Star Talent Hub', code: 'STAR01', status: 'active', commissionRate: 0.15, totalHosts: 8, totalStreamSeconds: 288000, totalCommission: 3200.00, ownerName: 'Aarav Mehta' },
@@ -119,8 +125,8 @@ const PerformanceTracking: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchTracking(selectedSuperAdmin);
-  }, [selectedSuperAdmin]);
+    fetchTracking(selectedSuperAdmin, selectedBady);
+  }, [selectedSuperAdmin, selectedBady]);
 
   const formatDuration = (seconds: number) => {
     if (!seconds || seconds <= 0) return '0h 0m';
@@ -220,22 +226,8 @@ const PerformanceTracking: React.FC = () => {
     if (selectedAgencyFilter !== 'all') {
       list = list.filter(h => (h.agencyCode || '').toLowerCase() === selectedAgencyFilter.toLowerCase());
     }
-    if (selectedSuperAdmin !== 'all') {
-      const qAdmin = selectedSuperAdmin.toLowerCase().trim();
-      const matchingAgencyCodes = agencies
-        .filter(agency => {
-          const invited = (agency.invitedBy || '').toLowerCase();
-          const ownerEmail = (agency.ownerEmail || agency.owner?.email || '').toLowerCase();
-          const ownerPhone = (agency.ownerPhone || agency.owner?.phone || '').toLowerCase();
-          const ownerId = (agency.ownerId || '').toLowerCase();
-          return invited.includes(qAdmin) || ownerEmail === qAdmin || ownerPhone === qAdmin || ownerId === qAdmin;
-        })
-        .map(agency => (agency.code || '').toLowerCase());
-
-      list = list.filter(h => {
-        const code = (h.agencyCode || '').toLowerCase();
-        return matchingAgencyCodes.includes(code);
-      });
+    if (selectedBady !== 'all') {
+      list = list.filter(h => h.badyId === selectedBady);
     }
 
     return list.sort((a, b) => {
@@ -244,7 +236,7 @@ const PerformanceTracking: React.FC = () => {
       if (sortBy === 'assets') return ((b.coins || 0) + (b.diamonds || 0)) - ((a.coins || 0) + (a.diamonds || 0));
       return (a.name || '').localeCompare(b.name || '');
     });
-  }, [hosts, agencies, search, selectedAgencyFilter, selectedSuperAdmin, sortBy]);
+  }, [hosts, search, selectedAgencyFilter, selectedBady, sortBy]);
 
   const filteredAgencies = useMemo(() => {
     let list = agencies;
@@ -253,20 +245,14 @@ const PerformanceTracking: React.FC = () => {
       list = list.filter(a =>
         (a.name || '').toLowerCase().includes(q) ||
         (a.code || '').toLowerCase().includes(q) ||
+        (a.badyName || '').toLowerCase().includes(q) ||
         (a.ownerName || '').toLowerCase().includes(q) ||
         (a.ownerPhone || '').includes(q) ||
         (a.invitedBy || '').toLowerCase().includes(q)
       );
     }
-    if (selectedSuperAdmin !== 'all') {
-      const qAdmin = selectedSuperAdmin.toLowerCase().trim();
-      list = list.filter(a => {
-        const invited = (a.invitedBy || '').toLowerCase();
-        const ownerEmail = (a.ownerEmail || a.owner?.email || '').toLowerCase();
-        const ownerPhone = (a.ownerPhone || a.owner?.phone || '').toLowerCase();
-        const ownerId = (a.ownerId || '').toLowerCase();
-        return invited.includes(qAdmin) || ownerEmail === qAdmin || ownerPhone === qAdmin || ownerId === qAdmin;
-      });
+    if (selectedBady !== 'all') {
+      list = list.filter(a => a.badyId === selectedBady || a.invitedBy === selectedBady);
     }
 
     return list.sort((a, b) => {
@@ -275,7 +261,7 @@ const PerformanceTracking: React.FC = () => {
       if (sortBy === 'assets') return (b.totalHosts || 0) - (a.totalHosts || 0);
       return (a.name || '').localeCompare(b.name || '');
     });
-  }, [agencies, search, selectedSuperAdmin, sortBy]);
+  }, [agencies, search, selectedBady, sortBy]);
 
   // Unique agency codes for filter dropdown
   const uniqueAgencyCodes = useMemo(() => {
@@ -830,7 +816,10 @@ const PerformanceTracking: React.FC = () => {
             {superAdmins.length > 0 && (
               <select
                 value={selectedSuperAdmin}
-                onChange={e => setSelectedSuperAdmin(e.target.value)}
+                onChange={e => {
+                  setSelectedSuperAdmin(e.target.value);
+                  setSelectedBady('all');
+                }}
                 style={{
                   padding: '9px 14px',
                   borderRadius: '10px',
@@ -846,6 +835,29 @@ const PerformanceTracking: React.FC = () => {
                 <option value="all">Super Admin: All</option>
                 {superAdmins.map(sa => (
                   <option key={sa.id} value={sa.email}>{sa.name || sa.email}</option>
+                ))}
+              </select>
+            )}
+
+            {badys.length > 0 && (
+              <select
+                value={selectedBady}
+                onChange={e => setSelectedBady(e.target.value)}
+                style={{
+                  padding: '9px 14px',
+                  borderRadius: '10px',
+                  border: '1px solid var(--glass-border)',
+                  background: 'var(--input-bg)',
+                  color: 'var(--text-primary)',
+                  fontSize: '0.85rem',
+                  fontWeight: 700,
+                  outline: 'none',
+                  cursor: 'pointer'
+                }}
+              >
+                <option value="all">Bady: All</option>
+                {badys.map(b => (
+                  <option key={b.id} value={b.id}>{b.fullName} ({b.phone || ''})</option>
                 ))}
               </select>
             )}

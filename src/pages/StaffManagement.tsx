@@ -2,15 +2,35 @@ import React, { useState, useEffect } from 'react';
 import { adminService } from '../services/api';
 import { 
   Shield, UserPlus, Lock, Mail, Trash2, Edit3, 
-  Search, Power, Key, Users, CheckCircle, XCircle, AlertTriangle 
+  Search, Power, Key, Users, CheckCircle, XCircle, AlertTriangle,
+  Eye, Headphones, X
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import '../styles/UserManagement.css';
 
 const StaffManagement: React.FC = () => {
+  const [sectionTab, setSectionTab] = useState<'admins' | 'portal_staff'>('admins');
   const [admins, setAdmins] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+
+  // Monitor & CS (User Panel Staff) State
+  const [portalStaff, setPortalStaff] = useState<any[]>([]);
+  const [portalStaffLoading, setPortalStaffLoading] = useState(false);
+  const [portalRoleFilter, setPortalRoleFilter] = useState<'all' | 'monitor' | 'cs'>('all');
+  const [portalSearch, setPortalSearch] = useState('');
+  const [showPortalModal, setShowPortalModal] = useState(false);
+  const [portalSubmitting, setPortalSubmitting] = useState(false);
+  const [portalForm, setPortalForm] = useState({
+    role: 'monitor' as 'monitor' | 'cs',
+    fullName: '',
+    phone: '',
+    email: '',
+    magicId: '',
+    country: 'India',
+    password: '',
+    confirmPassword: '',
+  });
   
   // Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -40,9 +60,83 @@ const StaffManagement: React.FC = () => {
     }
   };
 
+  const fetchPortalStaff = async () => {
+    try {
+      setPortalStaffLoading(true);
+      const res = await adminService.getPortalStaff({
+        role: portalRoleFilter,
+        search: portalSearch.trim() || undefined,
+      });
+      setPortalStaff(res.data?.data || []);
+    } catch (err: any) {
+      console.error(err);
+      toast.error('Failed to load Monitor & CS staff accounts.');
+    } finally {
+      setPortalStaffLoading(false);
+    }
+  };
+
   useEffect(() => {
     fetchAdmins();
   }, []);
+
+  useEffect(() => {
+    if (sectionTab === 'portal_staff') {
+      fetchPortalStaff();
+    }
+  }, [sectionTab, portalRoleFilter]);
+
+  const handleCreatePortalStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!portalForm.fullName.trim() || !portalForm.phone.trim() || !portalForm.password) {
+      toast.error('Full Name, Mobile Number, and Password are required.');
+      return;
+    }
+    if (portalForm.password !== portalForm.confirmPassword) {
+      toast.error('Password and Confirm Password do not match.');
+      return;
+    }
+    setPortalSubmitting(true);
+    try {
+      await adminService.createPortalStaff({
+        role: portalForm.role,
+        fullName: portalForm.fullName.trim(),
+        phone: portalForm.phone.trim(),
+        email: portalForm.email.trim() || undefined,
+        magicId: portalForm.magicId.trim() || undefined,
+        country: portalForm.country.trim() || 'India',
+        password: portalForm.password,
+      });
+      toast.success(`${portalForm.role === 'monitor' ? 'Monitor ID' : 'CS Support'} account created! They can log in on User Panel (users.qobo1live.in).`);
+      setShowPortalModal(false);
+      setPortalForm({
+        role: portalForm.role,
+        fullName: '',
+        phone: '',
+        email: '',
+        magicId: '',
+        country: 'India',
+        password: '',
+        confirmPassword: '',
+      });
+      fetchPortalStaff();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to create Monitor/CS account.');
+    } finally {
+      setPortalSubmitting(false);
+    }
+  };
+
+  const handleTogglePortalStaffStatus = async (staff: any) => {
+    const nextStatus = staff.status === 'active' ? 'inactive' : 'active';
+    try {
+      await adminService.togglePortalStaffStatus(staff.id, nextStatus);
+      toast.success(`Account marked as ${nextStatus}`);
+      fetchPortalStaff();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to update status.');
+    }
+  };
 
   const handleOpenModal = (mode: 'create' | 'edit', admin?: any) => {
     setModalMode(mode);
@@ -145,13 +239,183 @@ const StaffManagement: React.FC = () => {
       <div className="header-actions">
         <div>
           <h2 className="page-title">Staff Authority</h2>
-          <p className="subtitle">Manage administrative credentials, system roles, and node permissions</p>
+          <p className="subtitle">Manage Admin accounts and Monitor ID / CS Support accounts (User Panel)</p>
         </div>
-        <button className="primary flex-center gap-2" onClick={() => handleOpenModal('create')}>
-          <UserPlus size={18} />
-          <span>Onboard Staff</span>
+        {sectionTab === 'admins' ? (
+          <button className="primary flex-center gap-2" onClick={() => handleOpenModal('create')}>
+            <UserPlus size={18} />
+            <span>Onboard Staff</span>
+          </button>
+        ) : (
+          <button className="primary flex-center gap-2" onClick={() => setShowPortalModal(true)}>
+            <UserPlus size={18} />
+            <span>Add Monitor / CS</span>
+          </button>
+        )}
+      </div>
+
+      {/* Section Tabs */}
+      <div style={{ display: 'flex', gap: '10px', borderBottom: '2px solid #e2e8f0', marginBottom: '24px', paddingBottom: '2px', flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          onClick={() => setSectionTab('admins')}
+          style={{
+            padding: '10px 20px',
+            background: 'transparent',
+            border: 'none',
+            borderBottom: sectionTab === 'admins' ? '3px solid #6366f1' : '3px solid transparent',
+            color: sectionTab === 'admins' ? '#6366f1' : '#64748b',
+            fontWeight: 800,
+            fontSize: '0.95rem',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px'
+          }}
+        >
+          <Shield size={17} /> Admin Accounts
+        </button>
+        <button
+          type="button"
+          onClick={() => setSectionTab('portal_staff')}
+          style={{
+            padding: '10px 20px',
+            background: 'transparent',
+            border: 'none',
+            borderBottom: sectionTab === 'portal_staff' ? '3px solid #6366f1' : '3px solid transparent',
+            color: sectionTab === 'portal_staff' ? '#6366f1' : '#64748b',
+            fontWeight: 800,
+            fontSize: '0.95rem',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px'
+          }}
+        >
+          <Eye size={17} /> Monitor ID &amp; CS Staff (User Panel)
         </button>
       </div>
+
+      {sectionTab === 'portal_staff' ? (
+        <>
+          <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#eef2ff', border: '1px solid #c7d2fe', color: '#3730a3', fontSize: '0.88rem', fontWeight: 600, marginBottom: '20px' }}>
+            Monitor ID &amp; CS Support users log in exclusively on the <strong>User Panel (users.qobo1live.in)</strong> — they do not have Admin Panel login access.
+          </div>
+
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px' }}>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              {([
+                { id: 'all', label: 'All Staff' },
+                { id: 'monitor', label: 'Monitor ID' },
+                { id: 'cs', label: 'CS Support' }
+              ] as const).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setPortalRoleFilter(f.id)}
+                  style={{
+                    padding: '8px 16px',
+                    borderRadius: '10px',
+                    border: portalRoleFilter === f.id ? 'none' : '1px solid #e2e8f0',
+                    background: portalRoleFilter === f.id ? '#6366f1' : '#ffffff',
+                    color: portalRoleFilter === f.id ? '#ffffff' : '#475569',
+                    fontWeight: 700,
+                    fontSize: '0.85rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="search-bar compact" style={{ maxWidth: '340px', width: '100%' }}>
+              <Search size={17} />
+              <input
+                placeholder="Search Monitor / CS by name, phone..."
+                value={portalSearch}
+                onChange={(e) => setPortalSearch(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div style={{ background: '#ffffff', borderRadius: '16px', border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 4px 15px -5px rgba(0,0,0,0.05)' }}>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                <thead>
+                  <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                    <th style={{ padding: '14px 20px', fontSize: '0.8rem', fontWeight: 800, color: '#475569' }}>Name</th>
+                    <th style={{ padding: '14px 20px', fontSize: '0.8rem', fontWeight: 800, color: '#475569' }}>Role</th>
+                    <th style={{ padding: '14px 20px', fontSize: '0.8rem', fontWeight: 800, color: '#475569' }}>Phone / Email</th>
+                    <th style={{ padding: '14px 20px', fontSize: '0.8rem', fontWeight: 800, color: '#475569' }}>Managed Under</th>
+                    <th style={{ padding: '14px 20px', fontSize: '0.8rem', fontWeight: 800, color: '#475569' }}>Status</th>
+                    <th style={{ padding: '14px 20px', fontSize: '0.8rem', fontWeight: 800, color: '#475569', textAlign: 'right' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {portalStaffLoading ? (
+                    <tr><td colSpan={6} style={{ padding: '36px', textAlign: 'center', color: '#64748b' }}>Loading Monitor &amp; CS staff...</td></tr>
+                  ) : portalStaff
+                    .filter((s) => {
+                      if (!portalSearch.trim()) return true;
+                      const q = portalSearch.toLowerCase();
+                      return (s.fullName || '').toLowerCase().includes(q) || (s.phone || '').toLowerCase().includes(q) || (s.email || '').toLowerCase().includes(q);
+                    })
+                    .map((s) => (
+                      <tr key={s.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '14px 20px', fontWeight: 700, color: '#0f172a' }}>
+                          <div>{s.fullName}</div>
+                          {s.magicId && <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Magic ID: {s.magicId}</div>}
+                        </td>
+                        <td style={{ padding: '14px 20px' }}>
+                          <span style={{
+                            display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '4px 10px', borderRadius: '999px', fontSize: '0.75rem', fontWeight: 800,
+                            background: s.role === 'monitor' ? '#e0f2fe' : '#f3e8ff',
+                            color: s.role === 'monitor' ? '#0369a1' : '#7e22ce'
+                          }}>
+                            {s.role === 'monitor' ? <Eye size={12} /> : <Headphones size={12} />}
+                            {s.role === 'monitor' ? 'MONITOR ID' : 'CS SUPPORT'}
+                          </span>
+                        </td>
+                        <td style={{ padding: '14px 20px', color: '#334155', fontSize: '0.88rem' }}>
+                          <div style={{ fontWeight: 600 }}>{s.phone || '-'}</div>
+                          {s.email && <div style={{ fontSize: '0.78rem', color: '#64748b' }}>{s.email}</div>}
+                        </td>
+                        <td style={{ padding: '14px 20px', color: '#475569', fontSize: '0.85rem' }}>{s.ownerName || 'Admin'}</td>
+                        <td style={{ padding: '14px 20px' }}>
+                          <span style={{
+                            padding: '4px 10px', borderRadius: '12px', fontSize: '0.74rem', fontWeight: 800, textTransform: 'uppercase',
+                            background: s.status === 'active' ? '#dcfce7' : '#fee2e2',
+                            color: s.status === 'active' ? '#15803d' : '#b91c1c'
+                          }}>
+                            {s.status}
+                          </span>
+                        </td>
+                        <td style={{ padding: '14px 20px', textAlign: 'right' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePortalStaffStatus(s)}
+                            style={{
+                              padding: '6px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff',
+                              color: s.status === 'active' ? '#dc2626' : '#16a34a', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer',
+                              display: 'inline-flex', alignItems: 'center', gap: '5px'
+                            }}
+                          >
+                            <Power size={13} /> {s.status === 'active' ? 'Disable' : 'Activate'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  {!portalStaffLoading && portalStaff.length === 0 && (
+                    <tr><td colSpan={6} style={{ padding: '36px', textAlign: 'center', color: '#64748b' }}>No Monitor ID or CS Support staff found.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
 
       {/* Row 1: Spacing and metrics */}
       <div className="stats-row mb-6">
@@ -293,6 +557,87 @@ const StaffManagement: React.FC = () => {
               </div>
             </div>
           )}
+        </div>
+      )}
+        </>
+      )}
+
+      {/* Create Monitor / CS Modal */}
+      {showPortalModal && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '20px' }} onClick={() => setShowPortalModal(false)}>
+          <div style={{ background: '#ffffff', borderRadius: '16px', maxWidth: '520px', width: '100%', overflow: 'hidden', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.3)' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ padding: '18px 24px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: '#0f172a' }}>Add Monitor ID / CS Support</h3>
+              <button type="button" onClick={() => setShowPortalModal(false)} style={{ border: 'none', background: '#f1f5f9', width: '32px', height: '32px', borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <X size={17} />
+              </button>
+            </div>
+            <form onSubmit={handleCreatePortalStaff} style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#475569', marginBottom: '6px' }}>STAFF ROLE *</label>
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setPortalForm({ ...portalForm, role: 'monitor' })}
+                    style={{
+                      flex: 1, padding: '10px', borderRadius: '10px', fontWeight: 800, cursor: 'pointer',
+                      border: portalForm.role === 'monitor' ? '2px solid #6366f1' : '1px solid #cbd5e1',
+                      background: portalForm.role === 'monitor' ? '#eef2ff' : '#fff',
+                      color: portalForm.role === 'monitor' ? '#4338ca' : '#475569'
+                    }}
+                  >
+                    Monitor ID
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPortalForm({ ...portalForm, role: 'cs' })}
+                    style={{
+                      flex: 1, padding: '10px', borderRadius: '10px', fontWeight: 800, cursor: 'pointer',
+                      border: portalForm.role === 'cs' ? '2px solid #6366f1' : '1px solid #cbd5e1',
+                      background: portalForm.role === 'cs' ? '#eef2ff' : '#fff',
+                      color: portalForm.role === 'cs' ? '#4338ca' : '#475569'
+                    }}
+                  >
+                    CS Support
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800, color: '#475569', marginBottom: '4px' }}>FULL NAME *</label>
+                  <input required value={portalForm.fullName} onChange={(e) => setPortalForm({ ...portalForm, fullName: e.target.value })} style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800, color: '#475569', marginBottom: '4px' }}>MOBILE NUMBER *</label>
+                  <input required value={portalForm.phone} onChange={(e) => setPortalForm({ ...portalForm, phone: e.target.value })} style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800, color: '#475569', marginBottom: '4px' }}>EMAIL</label>
+                  <input type="email" value={portalForm.email} onChange={(e) => setPortalForm({ ...portalForm, email: e.target.value })} style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800, color: '#475569', marginBottom: '4px' }}>MAGIC ID</label>
+                  <input value={portalForm.magicId} onChange={(e) => setPortalForm({ ...portalForm, magicId: e.target.value })} style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800, color: '#475569', marginBottom: '4px' }}>PASSWORD *</label>
+                  <input type="password" required value={portalForm.password} onChange={(e) => setPortalForm({ ...portalForm, password: e.target.value })} style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800, color: '#475569', marginBottom: '4px' }}>CONFIRM PASSWORD *</label>
+                  <input type="password" required value={portalForm.confirmPassword} onChange={(e) => setPortalForm({ ...portalForm, confirmPassword: e.target.value })} style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
+                <button type="button" onClick={() => setShowPortalModal(false)} style={{ padding: '10px 16px', borderRadius: '8px', border: 'none', background: '#f1f5f9', fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
+                <button type="submit" disabled={portalSubmitting} style={{ padding: '10px 18px', borderRadius: '8px', border: 'none', background: '#6366f1', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
+                  {portalSubmitting ? 'Creating...' : 'Create Account'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

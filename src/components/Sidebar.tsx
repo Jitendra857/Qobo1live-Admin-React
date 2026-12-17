@@ -82,6 +82,7 @@ const Sidebar: React.FC<SidebarProps> = ({ onLogout }) => {
     {
       title: 'Agencies & Hosts', icon: <UserCheck size={17} />, iconClass: 'icon-cyan',
       subItems: [
+        { title: 'Badys (BD)', path: '/bady-management' },
         { title: 'Agencies', path: '/agents' },
         { title: 'Hosts',    path: '/host-registry' },
         { title: 'Performance Tracker', path: '/performance-tracking' },

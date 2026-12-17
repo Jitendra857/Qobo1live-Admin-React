@@ -27,9 +27,11 @@ const HostRegistry: React.FC = () => {
   const currentUser = JSON.parse(localStorage.getItem('admin_user') || '{}');
   const canApprove = currentUser?.role === 'super_admin' || currentUser?.role === 'agency';
 
-  // Super Admins & Agencies state
+  // Super Admins, Badys & Agencies state
   const [superAdmins, setSuperAdmins] = useState<any[]>([]);
   const [selectedSuperAdmin, setSelectedSuperAdmin] = useState<string>('all');
+  const [badys, setBadys] = useState<any[]>([]);
+  const [selectedBady, setSelectedBady] = useState<string>('all');
   const [agenciesList, setAgenciesList] = useState<any[]>([]);
   const [selectedAgency, setSelectedAgency] = useState<string>('all');
 
@@ -45,7 +47,7 @@ const HostRegistry: React.FC = () => {
     setSidebarCollapsed(false);
   }, [setMenuPosition, setSidebarCollapsed]);
 
-  const fetchApps = async (adminFilter = selectedSuperAdmin, agencyFilter = selectedAgency) => {
+  const fetchApps = async (adminFilter = selectedSuperAdmin, agencyFilter = selectedAgency, badyFilter = selectedBady) => {
     try {
       setLoading(true);
       if (currentUser?.role === 'agency') {
@@ -66,10 +68,11 @@ const HostRegistry: React.FC = () => {
           setApps(list);
         }
       } else {
-        const [res, adminsRes, agenciesRes] = await Promise.allSettled([
-          adminService.getHosts(adminFilter, agencyFilter),
+        const [res, adminsRes, badysRes, agenciesRes] = await Promise.allSettled([
+          adminService.getHosts(adminFilter, agencyFilter, badyFilter),
           adminService.getSuperAdmins(),
-          adminService.getAgencies(adminFilter)
+          adminService.getBadys({ status: 'all', superAdmin: adminFilter !== 'all' ? adminFilter : undefined }),
+          adminService.getAgencies(adminFilter, badyFilter)
         ]);
         if (res.status === 'fulfilled' && (res.value.data?.statusCode === 1 || res.value.data?.success)) {
           setApps(res.value.data.data || []);
@@ -77,6 +80,9 @@ const HostRegistry: React.FC = () => {
         if (adminsRes.status === 'fulfilled') {
           const adminList = adminsRes.value.data?.data || [];
           setSuperAdmins(adminList.filter((a: any) => a.role === 'super_admin'));
+        }
+        if (badysRes.status === 'fulfilled') {
+          setBadys(badysRes.value.data?.data || []);
         }
         if (agenciesRes.status === 'fulfilled') {
           setAgenciesList(agenciesRes.value.data?.data || []);
@@ -90,8 +96,8 @@ const HostRegistry: React.FC = () => {
   };
 
   useEffect(() => { 
-    fetchApps(selectedSuperAdmin, selectedAgency); 
-  }, [selectedSuperAdmin, selectedAgency]);
+    fetchApps(selectedSuperAdmin, selectedAgency, selectedBady); 
+  }, [selectedSuperAdmin, selectedAgency, selectedBady]);
 
   // Live filter
   useEffect(() => {
@@ -106,29 +112,22 @@ const HostRegistry: React.FC = () => {
         a.whatsapp?.includes(q) ||
         a.gmail?.toLowerCase().includes(q) ||
         a.agencyCode?.toLowerCase().includes(q) ||
+        a.badyName?.toLowerCase().includes(q) ||
         a.category?.toLowerCase().includes(q)
       );
     }
-    if (selectedSuperAdmin !== 'all') {
-      const qAdmin = selectedSuperAdmin.toLowerCase().trim();
+    if (selectedBady !== 'all') {
       const matchingAgencyCodes = agenciesList
-        .filter(agency => {
-          const invited = (agency.invitedBy || '').toLowerCase();
-          const ownerEmail = (agency.owner?.email || '').toLowerCase();
-          const ownerPhone = (agency.owner?.phone || '').toLowerCase();
-          const ownerId = (agency.ownerId || '').toLowerCase();
-          return invited.includes(qAdmin) || ownerEmail === qAdmin || ownerPhone === qAdmin || ownerId === qAdmin;
-        })
+        .filter(agency => agency.badyId === selectedBady || agency.invitedBy === selectedBady)
         .map(agency => (agency.code || '').toLowerCase());
-      
-      result = result.filter(a => matchingAgencyCodes.includes((a.agencyCode || '').toLowerCase()));
+      result = result.filter(a => a.badyId === selectedBady || matchingAgencyCodes.includes((a.agencyCode || '').toLowerCase()));
     }
     if (selectedAgency !== 'all') {
       const qAgency = selectedAgency.toLowerCase().trim();
       result = result.filter(a => (a.agencyCode || '').toLowerCase().trim() === qAgency);
     }
     setFiltered(result);
-  }, [search, activeTab, selectedSuperAdmin, selectedAgency, apps, agenciesList]);
+  }, [search, activeTab, selectedBady, selectedAgency, apps, agenciesList]);
 
   // Available agencies based on current agenciesList and apps
   const availableAgencies = useMemo(() => {
@@ -430,13 +429,36 @@ const HostRegistry: React.FC = () => {
               value={selectedSuperAdmin}
               onChange={(val) => {
                 setSelectedSuperAdmin(val);
+                setSelectedBady('all');
                 setSelectedAgency('all');
               }}
               placeholder="All Super Admins"
               searchPlaceholder="Search super admin..."
               prefixIcon={<ShieldCheck size={14} style={{ color: '#8b5cf6', flexShrink: 0 }} />}
               options={superAdminOptions}
-              width="220px"
+              width="210px"
+              height={42}
+            />
+          )}
+          {currentUser?.role !== 'agency' && (
+            <SearchableSelect
+              value={selectedBady}
+              onChange={(val) => {
+                setSelectedBady(val);
+                setSelectedAgency('all');
+              }}
+              placeholder="All Badys"
+              searchPlaceholder="Search Bady..."
+              prefixIcon={<Users size={14} style={{ color: '#0ea5e9', flexShrink: 0 }} />}
+              options={[
+                { value: 'all', label: 'All Badys' },
+                ...badys.map(b => ({
+                  value: b.id,
+                  label: b.fullName ? `${b.fullName} (${b.phone || b.email || ''})` : b.id,
+                  subLabel: b.superAdminName ? `SA: ${b.superAdminName}` : undefined
+                }))
+              ]}
+              width="200px"
               height={42}
             />
           )}
@@ -448,7 +470,7 @@ const HostRegistry: React.FC = () => {
               searchPlaceholder="Search agency name or code..."
               prefixIcon={<Building2 size={14} style={{ color: '#3b82f6', flexShrink: 0 }} />}
               options={agencyOptions}
-              width="220px"
+              width="210px"
               height={42}
             />
           )}
@@ -597,6 +619,11 @@ const HostRegistry: React.FC = () => {
                     >
                       🏢 {app.agencyCode || 'Direct'}
                     </span>
+                    {app.badyName && (
+                      <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#0284c7', marginTop: 3 }}>
+                        Bady: {app.badyName}
+                      </span>
+                    )}
                   </div>
 
                   <div className="host-card-meta-item">
@@ -714,9 +741,16 @@ const HostRegistry: React.FC = () => {
                     </td>
                     {/* Agency Code */}
                     <td style={{ textAlign:'center' }}>
-                      <span style={{ fontFamily:'monospace', fontSize:'0.8rem', fontWeight:800, color:'#60a5fa', background:'rgba(59,130,246,0.1)', padding:'4px 10px', borderRadius:8, border:'1px solid rgba(59,130,246,0.2)' }}>
-                        {app.agencyCode || '—'}
-                      </span>
+                      <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:4 }}>
+                        <span style={{ fontFamily:'monospace', fontSize:'0.8rem', fontWeight:800, color:'#60a5fa', background:'rgba(59,130,246,0.1)', padding:'4px 10px', borderRadius:8, border:'1px solid rgba(59,130,246,0.2)' }}>
+                          {app.agencyCode || '—'}
+                        </span>
+                        {app.badyName && (
+                          <span style={{ fontSize:'0.7rem', fontWeight:700, color:'#0284c7' }}>
+                            Bady: {app.badyName}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     {/* Category */}
                     <td style={{ textAlign:'center' }}>

@@ -60,10 +60,11 @@ export const adminService = {
   updateUser: (id: string, data: any) => api.put(`/admin/user/${id}`, data),
   deleteUser: (id: string) => api.delete(`/admin/user/${id}`),
   getLoginMulti: (data: any) => api.post('/admin/login-multi', data),
-  getHosts: (superAdmin?: string, agency?: string) => {
+  getHosts: (superAdmin?: string, agency?: string, bady?: string) => {
     const params = new URLSearchParams();
     if (superAdmin && superAdmin !== 'all') params.append('superAdmin', superAdmin);
     if (agency && agency !== 'all') params.append('agency', agency);
+    if (bady && bady !== 'all') params.append('bady', bady);
     const qs = params.toString();
     return api.get(`/admin/host-list${qs ? `?${qs}` : ''}`);
   },
@@ -80,7 +81,13 @@ export const adminService = {
   getCategories: () => api.get('/admin/category-list'),
   manageCategory: (action: string, data: any, id?: string) => 
     api.post(`/admin/category-action?action=${action}${id ? `&id=${id}` : ''}`, data),
-  getAgencies: (superAdmin?: string) => api.get(`/admin/agency-list${superAdmin && superAdmin !== 'all' ? `?superAdmin=${encodeURIComponent(superAdmin)}` : ''}`),
+  getAgencies: (superAdmin?: string, bady?: string) => {
+    const params = new URLSearchParams();
+    if (superAdmin && superAdmin !== 'all') params.append('superAdmin', superAdmin);
+    if (bady && bady !== 'all') params.append('bady', bady);
+    const qs = params.toString();
+    return api.get(`/admin/agency-list${qs ? `?${qs}` : ''}`);
+  },
   getWithdrawals: (params?: { status?: string; search?: string }) => api.get('/admin/withdrawals', { params }),
   getTransactions: (page?: number, limit?: number, type?: string, search?: string) => {
     const params = new URLSearchParams();
@@ -253,13 +260,37 @@ export const adminService = {
     api.post(`/admin/gateway-action?action=${action}${id ? `&id=${id}` : ''}`, data),
 
   // Tracking
-  getAgencyTracking: (superAdmin?: string) => 
-    api.get(`/admin/tracking/agencies${superAdmin && superAdmin !== 'all' ? `?superAdmin=${encodeURIComponent(superAdmin)}` : ''}`)
-      .catch(() => api.get(`/admin/agency-tracking${superAdmin && superAdmin !== 'all' ? `?superAdmin=${encodeURIComponent(superAdmin)}` : ''}`)),
-  getHostTracking: (superAdmin?: string) => 
-    api.get(`/admin/tracking/hosts${superAdmin && superAdmin !== 'all' ? `?superAdmin=${encodeURIComponent(superAdmin)}` : ''}`)
-      .catch(() => api.get(`/admin/host-tracking${superAdmin && superAdmin !== 'all' ? `?superAdmin=${encodeURIComponent(superAdmin)}` : ''}`)),
+  getAgencyTracking: (superAdmin?: string, bady?: string) => {
+    const params = new URLSearchParams();
+    if (superAdmin && superAdmin !== 'all') params.append('superAdmin', superAdmin);
+    if (bady && bady !== 'all') params.append('bady', bady);
+    const qs = params.toString();
+    return api.get(`/admin/tracking/agencies${qs ? `?${qs}` : ''}`)
+      .catch(() => api.get(`/admin/agency-tracking${qs ? `?${qs}` : ''}`));
+  },
+  getHostTracking: (superAdmin?: string, bady?: string) => {
+    const params = new URLSearchParams();
+    if (superAdmin && superAdmin !== 'all') params.append('superAdmin', superAdmin);
+    if (bady && bady !== 'all') params.append('bady', bady);
+    const qs = params.toString();
+    return api.get(`/admin/tracking/hosts${qs ? `?${qs}` : ''}`)
+      .catch(() => api.get(`/admin/host-tracking${qs ? `?${qs}` : ''}`));
+  },
   getSuperAdmins: () => api.get('/admin/super-admins').catch(() => api.get('/admin/admins')),
+
+  // Bady (BD) Management & Monitor / CS Portal Staff
+  getBadys: (params?: { status?: string; search?: string; superAdmin?: string }) =>
+    api.get('/admin/badys', { params }),
+  createBadyDirect: (data: FormData | Record<string, any>) =>
+    api.post('/admin/badys', data, data instanceof FormData ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined),
+  processBady: (id: string, status: 'approved' | 'rejected' | 'active' | 'inactive') =>
+    api.post(`/admin/badys/${id}/process`, { status }),
+  getPortalStaff: (params?: { role?: string; search?: string }) =>
+    api.get('/admin/portal-staff', { params }),
+  createPortalStaff: (data: any) =>
+    api.post('/admin/portal-staff', data),
+  togglePortalStaffStatus: (id: string, status: 'active' | 'inactive') =>
+    api.patch(`/admin/portal-staff/${id}/status`, { status }),
   clearEconomyData: () => api.get('/clean-economy-test'),
   clearUserEconomyData: (id: string) => api.get(`/clean-user-economy/${id}`),
 

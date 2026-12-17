@@ -21,9 +21,11 @@ const AgencyHub: React.FC = () => {
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
-  // Super Admins state
+  // Super Admins & Badys state
   const [superAdmins, setSuperAdmins] = useState<any[]>([]);
   const [selectedSuperAdmin, setSelectedSuperAdmin] = useState<string>('all');
+  const [badys, setBadys] = useState<any[]>([]);
+  const [selectedBady, setSelectedBady] = useState<string>('all');
 
   // Reject / Modal State
   const [selectedAgency, setSelectedAgency] = useState<any>(null);
@@ -34,13 +36,14 @@ const AgencyHub: React.FC = () => {
   const currentUser = JSON.parse(localStorage.getItem('admin_user') || '{}');
   const canApprove = currentUser?.role === 'super_admin';
 
-  const fetchData = async (adminFilter = selectedSuperAdmin) => {
+  const fetchData = async (adminFilter = selectedSuperAdmin, badyFilter = selectedBady) => {
     try {
       setLoading(true);
-      const [agenciesRes, revenueRes, adminsRes] = await Promise.allSettled([
-        adminService.getAgencies(adminFilter),
+      const [agenciesRes, revenueRes, adminsRes, badysRes] = await Promise.allSettled([
+        adminService.getAgencies(adminFilter, badyFilter),
         adminService.getGlobalAgencyStats(),
-        adminService.getSuperAdmins()
+        adminService.getSuperAdmins(),
+        adminService.getBadys({ status: 'all', superAdmin: adminFilter !== 'all' ? adminFilter : undefined })
       ]);
       const list = agenciesRes.status === 'fulfilled' && agenciesRes.value?.data?.data ? agenciesRes.value.data.data : [];
       setAgencies(list);
@@ -52,6 +55,9 @@ const AgencyHub: React.FC = () => {
         const adminList = adminsRes.value?.data?.data || [];
         setSuperAdmins(adminList.filter((a: any) => a.role === 'super_admin'));
       }
+      if (badysRes.status === 'fulfilled') {
+        setBadys(badysRes.value?.data?.data || []);
+      }
     } catch (err) {
       toast.error('Failed to load agency data');
     } finally {
@@ -60,8 +66,8 @@ const AgencyHub: React.FC = () => {
   };
 
   useEffect(() => { 
-    fetchData(selectedSuperAdmin); 
-  }, [selectedSuperAdmin]);
+    fetchData(selectedSuperAdmin, selectedBady); 
+  }, [selectedSuperAdmin, selectedBady]);
 
   // Live search + status filter
   useEffect(() => {
@@ -71,6 +77,7 @@ const AgencyHub: React.FC = () => {
       result = result.filter(a =>
         a.name?.toLowerCase().includes(q) ||
         a.code?.toLowerCase().includes(q) ||
+        a.badyName?.toLowerCase().includes(q) ||
         a.owner?.name?.toLowerCase().includes(q) ||
         a.owner?.phone?.includes(q) ||
         a.owner?.email?.toLowerCase().includes(q) ||
@@ -83,18 +90,11 @@ const AgencyHub: React.FC = () => {
         return norm === statusFilter;
       });
     }
-    if (selectedSuperAdmin !== 'all') {
-      const qAdmin = selectedSuperAdmin.toLowerCase().trim();
-      result = result.filter(a => {
-        const invited = (a.invitedBy || '').toLowerCase();
-        const ownerEmail = (a.owner?.email || '').toLowerCase();
-        const ownerPhone = (a.owner?.phone || '').toLowerCase();
-        const ownerId = (a.ownerId || '').toLowerCase();
-        return invited.includes(qAdmin) || ownerEmail === qAdmin || ownerPhone === qAdmin || ownerId === qAdmin;
-      });
+    if (selectedBady !== 'all') {
+      result = result.filter(a => a.badyId === selectedBady || a.invitedBy === selectedBady);
     }
     setFiltered(result);
-  }, [search, statusFilter, selectedSuperAdmin, agencies]);
+  }, [search, statusFilter, selectedBady, agencies]);
 
   const handleApprove = async (agencyId: string, status: 'active' | 'rejected', fb?: string) => {
     try {
@@ -383,7 +383,10 @@ const AgencyHub: React.FC = () => {
           </div>
           <SearchableSelect
             value={selectedSuperAdmin}
-            onChange={setSelectedSuperAdmin}
+            onChange={(val) => {
+              setSelectedSuperAdmin(val);
+              setSelectedBady('all');
+            }}
             placeholder="All Super Admins"
             searchPlaceholder="Search super admin..."
             prefixIcon={<ShieldCheck size={15} style={{ color: '#8b5cf6', flexShrink: 0 }} />}
@@ -395,7 +398,24 @@ const AgencyHub: React.FC = () => {
                 subLabel: sa.email
               }))
             ]}
-            width="240px"
+            width="230px"
+            height={44}
+          />
+          <SearchableSelect
+            value={selectedBady}
+            onChange={setSelectedBady}
+            placeholder="All Badys"
+            searchPlaceholder="Search Bady..."
+            prefixIcon={<Users size={15} style={{ color: '#0ea5e9', flexShrink: 0 }} />}
+            options={[
+              { value: 'all', label: 'All Badys' },
+              ...badys.map(b => ({
+                value: b.id,
+                label: b.fullName ? `${b.fullName} (${b.phone || b.email || ''})` : b.id,
+                subLabel: b.superAdminName ? `SA: ${b.superAdminName}` : undefined
+              }))
+            ]}
+            width="220px"
             height={44}
           />
         </div>
@@ -456,6 +476,11 @@ const AgencyHub: React.FC = () => {
                       </div>
                       <div className="agency-card-date">
                         Created: {new Date(agency.createdAt).toLocaleDateString()}
+                        {agency.badyName && (
+                          <span style={{ marginLeft: 8, padding: '1px 7px', borderRadius: 6, background: 'rgba(14,165,233,0.12)', color: '#0284c7', fontWeight: 700, fontSize: '0.7rem' }}>
+                            Bady: {agency.badyName}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -635,6 +660,11 @@ const AgencyHub: React.FC = () => {
                         </div>
                         <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
                           Created: {new Date(agency.createdAt).toLocaleDateString()}
+                          {agency.badyName && (
+                            <span style={{ marginLeft: 8, padding: '1px 6px', borderRadius: 6, background: 'rgba(14,165,233,0.12)', color: '#0284c7', fontWeight: 700 }}>
+                              Bady: {agency.badyName}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
