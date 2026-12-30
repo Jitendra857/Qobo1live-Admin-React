@@ -71,6 +71,8 @@ const Sidebar: React.FC<SidebarProps> = ({ onLogout }) => {
       title: 'Community & Users', icon: <Headset size={17} />, iconClass: 'icon-rose',
       subItems: [
         { title: 'User List', path: '/users' },
+        { title: 'Official Users', path: '/official-users' },
+        { title: 'Super Admin Requests', path: '/super-admin-requests' },
         { title: 'Partner Coins', path: '/partner-coins' },
         { title: 'Withdraw Requests', path: '/withdrawals' },
         { title: 'Coins Sellers', path: '/coins-seller-requests' },
@@ -136,8 +138,6 @@ const Sidebar: React.FC<SidebarProps> = ({ onLogout }) => {
       title: 'System Settings', icon: <Settings size={17} />, iconClass: 'icon-violet',
       subItems: [
         { title: 'Admin Accounts', path: '/super-admin-forms' },
-        { title: 'Official Users', path: '/official-users' },
-        { title: 'Super Admin Requests', path: '/super-admin-requests' },
         { title: 'Payment Gateways', path: '/payment-gateways' },
         { title: 'General Settings', path: '/settings' },
         { title: 'App Language', path: '/localization' },
