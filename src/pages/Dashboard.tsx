@@ -111,13 +111,22 @@ const Dashboard: React.FC = () => {
         path: '/users'
       },
       { 
+        label: 'TOTAL OFFICIAL USERS', 
+        value: stats?.totalOfficials ?? 0, 
+        sub: `${stats?.activeOfficials ?? 0} Active Officials`, 
+        change: 'Top Leaders', 
+        color: 'blue', 
+        icon: <ShieldCheck size={26} />,
+        path: '/official-users'
+      },
+      { 
         label: 'TOTAL SUPER ADMIN', 
         value: stats?.totalSuperAdmins ?? 1, 
-        sub: 'Platform Master Admins', 
+        sub: `${stats?.pendingPortalSuperAdmins ?? 0} Pending Portal Approvals`, 
         change: 'System Staff', 
         color: 'cyan', 
         icon: <ShieldCheck size={26} />,
-        path: '/super-admin-forms'
+        path: '/super-admin-requests'
       },
       { 
         label: 'TOTAL BADYS (BD)', 

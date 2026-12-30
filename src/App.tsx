@@ -43,6 +43,7 @@ import RegisterAgency from './pages/RegisterAgency';
 import RegisterHost from './pages/RegisterHost';
 import SuperAdminRequests from './pages/SuperAdminRequests';
 import BadyManagement from './pages/BadyManagement';
+import OfficialUsers from './pages/OfficialUsers';
 import AvatarFrames from './pages/AvatarFrames';
 import PartnerCoins from './pages/PartnerCoins';
 import EntryFrames from './pages/EntryFrames';
@@ -177,6 +178,7 @@ function AppContent() {
                   <Route path="/room-backgrounds" element={<RoomBackgrounds />} />
                   <Route path="/dynamic-tasks" element={<TaskCenter />} />
                   <Route path="/super-admin-forms" element={<StaffManagement />} />
+                  <Route path="/official-users" element={<OfficialUsers />} />
                   <Route path="/super-admin-requests" element={<SuperAdminRequests />} />
                   <Route path="/coin-seller-forms" element={<SellerManager />} />
                   <Route path="/bady-management" element={<BadyManagement />} />

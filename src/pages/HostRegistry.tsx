@@ -27,7 +27,9 @@ const HostRegistry: React.FC = () => {
   const currentUser = JSON.parse(localStorage.getItem('admin_user') || '{}');
   const canApprove = currentUser?.role === 'super_admin' || currentUser?.role === 'agency';
 
-  // Super Admins, Badys & Agencies state
+  // Official Users, Super Admins, Badys & Agencies state
+  const [officials, setOfficials] = useState<any[]>([]);
+  const [selectedOfficial, setSelectedOfficial] = useState<string>('all');
   const [superAdmins, setSuperAdmins] = useState<any[]>([]);
   const [selectedSuperAdmin, setSelectedSuperAdmin] = useState<string>('all');
   const [badys, setBadys] = useState<any[]>([]);
@@ -47,7 +49,7 @@ const HostRegistry: React.FC = () => {
     setSidebarCollapsed(false);
   }, [setMenuPosition, setSidebarCollapsed]);
 
-  const fetchApps = async (adminFilter = selectedSuperAdmin, agencyFilter = selectedAgency, badyFilter = selectedBady) => {
+  const fetchApps = async (adminFilter = selectedSuperAdmin, agencyFilter = selectedAgency, badyFilter = selectedBady, officialFilter = selectedOfficial) => {
     try {
       setLoading(true);
       if (currentUser?.role === 'agency') {
@@ -68,18 +70,42 @@ const HostRegistry: React.FC = () => {
           setApps(list);
         }
       } else {
-        const [res, adminsRes, badysRes, agenciesRes] = await Promise.allSettled([
-          adminService.getHosts(adminFilter, agencyFilter, badyFilter),
+        const [res, adminsRes, portalSaRes, officialsRes, badysRes, agenciesRes] = await Promise.allSettled([
+          adminService.getHosts(adminFilter, agencyFilter, badyFilter, officialFilter),
           adminService.getSuperAdmins(),
-          adminService.getBadys({ status: 'all', superAdmin: adminFilter !== 'all' ? adminFilter : undefined }),
-          adminService.getAgencies(adminFilter, badyFilter)
+          adminService.getPortalSuperAdmins({ status: 'all' }),
+          adminService.getOfficials({ status: 'all' }),
+          adminService.getBadys({
+            status: 'all',
+            superAdmin: adminFilter !== 'all' ? adminFilter : undefined,
+            official: officialFilter !== 'all' ? officialFilter : undefined
+          }),
+          adminService.getAgencies(adminFilter, badyFilter, officialFilter)
         ]);
         if (res.status === 'fulfilled' && (res.value.data?.statusCode === 1 || res.value.data?.success)) {
           setApps(res.value.data.data || []);
         }
+        const mergedSas: any[] = [];
+        const seenSa = new Set<string>();
+        if (portalSaRes.status === 'fulfilled') {
+          (portalSaRes.value.data?.data || []).forEach((p: any) => {
+            const val = p.email || p.phone || p.id;
+            seenSa.add(String(val).toLowerCase());
+            mergedSas.push({ id: p.id, name: p.fullName, email: val });
+          });
+        }
         if (adminsRes.status === 'fulfilled') {
           const adminList = adminsRes.value.data?.data || [];
-          setSuperAdmins(adminList.filter((a: any) => a.role === 'super_admin'));
+          adminList.filter((a: any) => a.role === 'super_admin').forEach((a: any) => {
+            const val = a.email || a.whatsapp || a.id;
+            if (seenSa.has(String(val).toLowerCase())) return;
+            mergedSas.push(a);
+          });
+        }
+        setSuperAdmins(mergedSas);
+
+        if (officialsRes.status === 'fulfilled') {
+          setOfficials(officialsRes.value.data?.data || []);
         }
         if (badysRes.status === 'fulfilled') {
           setBadys(badysRes.value.data?.data || []);
@@ -96,8 +122,8 @@ const HostRegistry: React.FC = () => {
   };
 
   useEffect(() => { 
-    fetchApps(selectedSuperAdmin, selectedAgency, selectedBady); 
-  }, [selectedSuperAdmin, selectedAgency, selectedBady]);
+    fetchApps(selectedSuperAdmin, selectedAgency, selectedBady, selectedOfficial); 
+  }, [selectedSuperAdmin, selectedAgency, selectedBady, selectedOfficial]);
 
   // Live filter
   useEffect(() => {
@@ -424,6 +450,30 @@ const HostRegistry: React.FC = () => {
               onChange={e => setSearch(e.target.value)}
             />
           </div>
+          {currentUser?.role !== 'agency' && officials.length > 0 && (
+            <SearchableSelect
+              value={selectedOfficial}
+              onChange={(val) => {
+                setSelectedOfficial(val);
+                setSelectedSuperAdmin('all');
+                setSelectedBady('all');
+                setSelectedAgency('all');
+              }}
+              placeholder="All Official Users"
+              searchPlaceholder="Search official user..."
+              prefixIcon={<ShieldCheck size={14} style={{ color: '#6366f1', flexShrink: 0 }} />}
+              options={[
+                { value: 'all', label: 'All Official Users' },
+                ...officials.map(o => ({
+                  value: o.id,
+                  label: o.fullName ? `${o.fullName} (${o.phone || o.email || ''})` : o.id,
+                  subLabel: o.email || o.phone
+                }))
+              ]}
+              width="200px"
+              height={42}
+            />
+          )}
           {currentUser?.role !== 'agency' && (
             <SearchableSelect
               value={selectedSuperAdmin}

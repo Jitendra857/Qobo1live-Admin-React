@@ -11,8 +11,10 @@ import '../styles/UserManagement.css';
 const BadyManagement: React.FC = () => {
   const [badys, setBadys] = useState<any[]>([]);
   const [superAdmins, setSuperAdmins] = useState<any[]>([]);
+  const [officials, setOfficials] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'active' | 'rejected'>('all');
+  const [selectedOfficial, setSelectedOfficial] = useState<string>('all');
   const [selectedSuperAdmin, setSelectedSuperAdmin] = useState<string>('all');
   const [search, setSearch] = useState('');
 
@@ -41,13 +43,16 @@ const BadyManagement: React.FC = () => {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [badysRes, adminsRes] = await Promise.allSettled([
+      const [badysRes, adminsRes, portalSaRes, officialsRes] = await Promise.allSettled([
         adminService.getBadys({
           status: statusFilter,
           search: search.trim() || undefined,
           superAdmin: selectedSuperAdmin !== 'all' ? selectedSuperAdmin : undefined,
+          official: selectedOfficial !== 'all' ? selectedOfficial : undefined,
         }),
         adminService.getSuperAdmins(),
+        adminService.getPortalSuperAdmins({ status: 'all' }),
+        adminService.getOfficials({ status: 'all' }),
       ]);
 
       if (badysRes.status === 'fulfilled') {
@@ -56,9 +61,29 @@ const BadyManagement: React.FC = () => {
         toast.error('Failed to load Bady directory');
       }
 
+      const mergedSas: any[] = [];
+      const seenSa = new Set<string>();
+      if (portalSaRes.status === 'fulfilled') {
+        (portalSaRes.value.data?.data || []).forEach((p: any) => {
+          seenSa.add(p.id);
+          if (p.email) seenSa.add(String(p.email).toLowerCase());
+          if (p.phone) seenSa.add(String(p.phone));
+          mergedSas.push({ id: p.id, name: p.fullName, email: p.email || p.phone, whatsapp: p.phone, role: 'super_admin' });
+        });
+      }
       if (adminsRes.status === 'fulfilled') {
         const list = adminsRes.value.data?.data || [];
-        setSuperAdmins(list.filter((a: any) => a.role === 'super_admin'));
+        list.filter((a: any) => a.role === 'super_admin').forEach((a: any) => {
+          const ek = a.email ? String(a.email).toLowerCase() : '';
+          const pk = (a.whatsapp || a.phone) ? String(a.whatsapp || a.phone) : '';
+          if (seenSa.has(a.id) || (ek && seenSa.has(ek)) || (pk && seenSa.has(pk))) return;
+          mergedSas.push(a);
+        });
+      }
+      setSuperAdmins(mergedSas);
+
+      if (officialsRes.status === 'fulfilled') {
+        setOfficials(officialsRes.value.data?.data || []);
       }
     } catch {
       toast.error('Failed to load Bady data');
@@ -69,7 +94,7 @@ const BadyManagement: React.FC = () => {
 
   useEffect(() => {
     fetchData();
-  }, [statusFilter, selectedSuperAdmin]);
+  }, [statusFilter, selectedSuperAdmin, selectedOfficial]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -248,6 +273,26 @@ const BadyManagement: React.FC = () => {
         </div>
 
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center', flex: '1 1 360px', justifyContent: 'flex-end' }}>
+          {officials.length > 0 && (
+            <div style={{ minWidth: '210px' }}>
+              <SearchableSelect
+                value={selectedOfficial}
+                onChange={(val) => {
+                  setSelectedOfficial(val);
+                  setSelectedSuperAdmin('all');
+                }}
+                placeholder="All Official Users"
+                options={[
+                  { value: 'all', label: 'All Official Users' },
+                  ...officials.map((o) => ({
+                    value: o.id,
+                    label: `Official: ${o.fullName} (${o.phone || o.email || ''})`,
+                  })),
+                ]}
+              />
+            </div>
+          )}
+
           <div style={{ minWidth: '220px' }}>
             <SearchableSelect
               value={selectedSuperAdmin}
@@ -282,7 +327,7 @@ const BadyManagement: React.FC = () => {
               <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
                 <th style={{ padding: '14px 18px', fontSize: '0.8rem', fontWeight: 800, color: '#475569' }}>Bady Name</th>
                 <th style={{ padding: '14px 18px', fontSize: '0.8rem', fontWeight: 800, color: '#475569' }}>Phone / Email</th>
-                <th style={{ padding: '14px 18px', fontSize: '0.8rem', fontWeight: 800, color: '#475569' }}>Super Admin</th>
+                <th style={{ padding: '14px 18px', fontSize: '0.8rem', fontWeight: 800, color: '#475569' }}>Official / Super Admin</th>
                 <th style={{ padding: '14px 18px', fontSize: '0.8rem', fontWeight: 800, color: '#475569' }}>Country</th>
                 <th style={{ padding: '14px 18px', fontSize: '0.8rem', fontWeight: 800, color: '#475569' }}>Agencies</th>
                 <th style={{ padding: '14px 18px', fontSize: '0.8rem', fontWeight: 800, color: '#475569' }}>Docs</th>
@@ -315,13 +360,20 @@ const BadyManagement: React.FC = () => {
                       {b.email && <div style={{ fontSize: '0.78rem', color: '#64748b' }}>{b.email}</div>}
                     </td>
                     <td style={{ padding: '14px 18px', color: '#334155', fontSize: '0.88rem' }}>
-                      {b.superAdminName ? (
-                        <span style={{ padding: '4px 10px', borderRadius: '999px', background: '#eef2ff', color: '#4338ca', fontSize: '0.78rem', fontWeight: 700 }}>
-                          {b.superAdminName}
-                        </span>
-                      ) : (
-                        <span style={{ color: '#94a3b8' }}>Direct / Admin</span>
-                      )}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                        {b.superAdminName ? (
+                          <span style={{ padding: '3px 9px', borderRadius: '999px', background: '#eef2ff', color: '#4338ca', fontSize: '0.76rem', fontWeight: 700 }}>
+                            {b.parentRole === 'official' ? 'Official' : 'SA'}: {b.superAdminName}
+                          </span>
+                        ) : (
+                          <span style={{ color: '#94a3b8' }}>Direct / Admin</span>
+                        )}
+                        {b.officialName && b.parentRole !== 'official' && (
+                          <span style={{ padding: '2px 8px', borderRadius: '999px', background: '#f0fdf4', color: '#15803d', fontSize: '0.72rem', fontWeight: 700 }}>
+                            Official: {b.officialName}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td style={{ padding: '14px 18px', color: '#475569' }}>{b.country || '-'}</td>
                     <td style={{ padding: '14px 18px', fontWeight: 800, color: '#0f172a' }}>{b.agencyCount ?? 0}</td>
@@ -434,7 +486,7 @@ const BadyManagement: React.FC = () => {
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
                 <div style={{ gridColumn: '1 / -1' }}>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#475569', marginBottom: '5px' }}>ASSIGN TO SUPER ADMIN (OPTIONAL)</label>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#475569', marginBottom: '5px' }}>ASSIGN TO SUPER ADMIN / OFFICIAL (OPTIONAL)</label>
                   <select
                     value={form.superAdminId}
                     onChange={(e) => setForm({ ...form, superAdminId: e.target.value })}
@@ -442,7 +494,10 @@ const BadyManagement: React.FC = () => {
                   >
                     <option value="">Direct under Main Admin</option>
                     {superAdmins.map((sa) => (
-                      <option key={sa.id} value={sa.id}>{sa.name || sa.email} ({sa.whatsapp || sa.email})</option>
+                      <option key={sa.id} value={sa.id}>Super Admin: {sa.name || sa.email} ({sa.whatsapp || sa.email})</option>
+                    ))}
+                    {officials.map((o) => (
+                      <option key={o.id} value={o.id}>Official: {o.fullName} ({o.phone || o.email})</option>
                     ))}
                   </select>
                 </div>

@@ -52,8 +52,11 @@ const SuperAdminRequests: React.FC = () => {
   const [usersLoading, setUsersLoading] = useState(false);
   const [userSearchTerm, setUserSearchTerm] = useState('');
 
-  // Active Super Admins State
+  // Active Super Admins & Official Users State
   const [superAdmins, setSuperAdmins] = useState<any[]>([]);
+  const [portalSuperAdmins, setPortalSuperAdmins] = useState<any[]>([]);
+  const [officials, setOfficials] = useState<any[]>([]);
+  const [selectedOfficialFilter, setSelectedOfficialFilter] = useState<string>('all');
   const [superAdminsLoading, setSuperAdminsLoading] = useState(false);
 
   // Invite state
@@ -72,6 +75,7 @@ const SuperAdminRequests: React.FC = () => {
     phone: '',
     country: 'India',
     state: '',
+    officialId: '',
     password: '',
     confirmPassword: ''
   });
@@ -89,8 +93,22 @@ const SuperAdminRequests: React.FC = () => {
   const fetchRequests = async () => {
     try {
       setLoading(true);
-      const res = await adminService.getSuperAdminRequests();
-      setRequests(res.data.data || []);
+      const [reqRes, portalSaRes, officialsRes] = await Promise.allSettled([
+        adminService.getSuperAdminRequests(),
+        adminService.getPortalSuperAdmins({ status: 'all' }),
+        adminService.getOfficials({ status: 'all' })
+      ]);
+      if (reqRes.status === 'fulfilled') {
+        setRequests(reqRes.value.data?.data || []);
+      } else {
+        toast.error('Failed to load Super Admin request catalog.');
+      }
+      if (portalSaRes.status === 'fulfilled') {
+        setPortalSuperAdmins(portalSaRes.value.data?.data || []);
+      }
+      if (officialsRes.status === 'fulfilled') {
+        setOfficials(officialsRes.value.data?.data || []);
+      }
     } catch (err: any) {
       console.error(err);
       toast.error('Failed to load Super Admin request catalog.');
@@ -115,14 +133,37 @@ const SuperAdminRequests: React.FC = () => {
   const fetchSuperAdmins = async () => {
     try {
       setSuperAdminsLoading(true);
-      const res = await adminService.getAdmins();
-      const all = res.data?.data || res.data || [];
-      setSuperAdmins(all.filter((a: any) => a.role === 'super_admin'));
+      const [adminsRes, portalSaRes, officialsRes] = await Promise.allSettled([
+        adminService.getAdmins(),
+        adminService.getPortalSuperAdmins({ status: 'all' }),
+        adminService.getOfficials({ status: 'all' })
+      ]);
+      if (adminsRes.status === 'fulfilled') {
+        const all = adminsRes.value.data?.data || adminsRes.value.data || [];
+        setSuperAdmins(all.filter((a: any) => a.role === 'super_admin'));
+      }
+      if (portalSaRes.status === 'fulfilled') {
+        setPortalSuperAdmins(portalSaRes.value.data?.data || []);
+      }
+      if (officialsRes.status === 'fulfilled') {
+        setOfficials(officialsRes.value.data?.data || []);
+      }
     } catch (err: any) {
       console.error(err);
       toast.error('Failed to load active Super Admins.');
     } finally {
       setSuperAdminsLoading(false);
+    }
+  };
+
+  const handleProcessPortalSuperAdmin = async (id: string, status: 'approved' | 'rejected' | 'active' | 'inactive') => {
+    try {
+      await adminService.processPortalSuperAdmin(id, status);
+      toast.success(`Super Admin ${status} successfully!`);
+      fetchRequests();
+      fetchSuperAdmins();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to update Super Admin');
     }
   };
 
@@ -201,6 +242,7 @@ const SuperAdminRequests: React.FC = () => {
         phone: directForm.phone.replace(/\D/g, ''),
         country: directForm.country.trim() || 'India',
         state: directForm.state.trim(),
+        officialId: directForm.officialId || undefined,
         password: directForm.password
       });
       toast.success(`Super Admin '${directForm.fullName.trim()}' added directly & activated!`);
@@ -211,6 +253,7 @@ const SuperAdminRequests: React.FC = () => {
         phone: '',
         country: 'India',
         state: '',
+        officialId: '',
         password: '',
         confirmPassword: ''
       });
@@ -663,8 +706,100 @@ const SuperAdminRequests: React.FC = () => {
                   )}
                 </div>
               ))}
+
+              {/* Pending Super Admin applications submitted via Official User User Panel link */}
+              {portalSuperAdmins
+                .filter((p) => {
+                  if (p.status !== 'pending') return false;
+                  if (!searchTerm.trim()) return true;
+                  const q = searchTerm.toLowerCase();
+                  return (
+                    (p.fullName || '').toLowerCase().includes(q) ||
+                    (p.email || '').toLowerCase().includes(q) ||
+                    (p.phone || '').toLowerCase().includes(q) ||
+                    (p.officialName || '').toLowerCase().includes(q)
+                  );
+                })
+                .map((p) => (
+                  <div key={`portal-${p.id}`} style={{
+                    background: '#ffffff',
+                    borderRadius: '16px',
+                    border: '1px solid #c7d2fe',
+                    overflow: 'hidden',
+                    boxShadow: '0 4px 15px -5px rgba(99, 102, 241, 0.1)',
+                    display: 'flex',
+                    flexDirection: 'column'
+                  }}>
+                    <div style={{ padding: '24px', flex: 1 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+                        <span style={{ padding: '6px 12px', borderRadius: '20px', fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase', background: '#fef3c7', color: '#b45309' }}>
+                          PORTAL PENDING
+                        </span>
+                        <span style={{ fontSize: '0.8rem', color: '#94a3b8', fontWeight: 600 }}>
+                          {new Date(p.createdAt).toLocaleDateString()}
+                        </span>
+                      </div>
+
+                      <h4 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0f172a', margin: '0 0 10px 0' }}>
+                        {p.fullName}
+                      </h4>
+
+                      {p.officialName && (
+                        <div style={{ marginBottom: '12px', padding: '6px 10px', borderRadius: '8px', background: '#eef2ff', color: '#4338ca', fontSize: '0.8rem', fontWeight: 700, display: 'inline-block' }}>
+                          Invited by Official: {p.officialName}
+                        </div>
+                      )}
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', color: '#475569', fontSize: '0.9rem' }}>
+                        {p.email && <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Mail size={16} color="#94a3b8" /> <strong style={{ color: '#1e293b' }}>{p.email}</strong></div>}
+                        {p.phone && <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Phone size={16} color="#94a3b8" /> <strong style={{ color: '#1e293b' }}>{p.phone}</strong></div>}
+                        {p.country && <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><MapPin size={16} color="#94a3b8" /> <strong style={{ color: '#1e293b' }}>{p.country}</strong></div>}
+                      </div>
+
+                      {(p.docFront || p.docBack) && (
+                        <div style={{ marginTop: '18px', paddingTop: '12px', borderTop: '1px solid #f1f5f9', display: 'flex', gap: '8px' }}>
+                          {p.docFront && (
+                            <button
+                              type="button"
+                              onClick={() => setShowDocModal({ title: `${p.fullName} - ID Front`, url: getMediaUrl(p.docFront) })}
+                              style={{ flex: 1, padding: '8px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', color: '#475569', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                            >
+                              <Eye size={14} color="#6366f1" /> ID Front
+                            </button>
+                          )}
+                          {p.docBack && (
+                            <button
+                              type="button"
+                              onClick={() => setShowDocModal({ title: `${p.fullName} - ID Back`, url: getMediaUrl(p.docBack) })}
+                              style={{ flex: 1, padding: '8px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', color: '#475569', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                            >
+                              <Eye size={14} color="#6366f1" /> ID Back
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ padding: '16px 24px', background: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', gap: '12px' }}>
+                      <button
+                        type="button"
+                        onClick={() => handleProcessPortalSuperAdmin(p.id, 'rejected')}
+                        style={{ flex: 1, padding: '10px', background: 'transparent', border: '1px solid #ef4444', color: '#ef4444', borderRadius: '8px', fontWeight: 700, cursor: 'pointer', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6px' }}
+                      >
+                        <XCircle size={16} /> Reject
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleProcessPortalSuperAdmin(p.id, 'approved')}
+                        style={{ flex: 1, padding: '10px', background: '#10b981', border: 'none', color: '#fff', borderRadius: '8px', fontWeight: 700, cursor: 'pointer', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6px' }}
+                      >
+                        <CheckCircle size={16} /> Approve
+                      </button>
+                    </div>
+                  </div>
+                ))}
               
-              {filteredRequests.length === 0 && (
+              {filteredRequests.length === 0 && portalSuperAdmins.filter((p) => p.status === 'pending').length === 0 && (
                 <div style={{ gridColumn: '1 / -1', padding: '60px 20px', display: 'flex', flexDirection: 'column', alignItems: 'center', background: '#ffffff', borderRadius: '16px', border: '1px dashed #cbd5e1' }}>
                   <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '20px' }}>
                     <ShieldCheck size={40} color="#94a3b8" />
@@ -761,52 +896,135 @@ const SuperAdminRequests: React.FC = () => {
       ) : (
         <>
           {/* Active Super Admins Tab content */}
+          {officials.length > 0 && (
+            <div style={{ marginBottom: '16px', display: 'flex', justifyContent: 'flex-end' }}>
+              <select
+                value={selectedOfficialFilter}
+                onChange={(e) => setSelectedOfficialFilter(e.target.value)}
+                style={{ padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#ffffff', fontWeight: 700, color: '#0f172a', fontSize: '0.88rem' }}
+              >
+                <option value="all">All Official Users</option>
+                {officials.map((o) => (
+                  <option key={o.id} value={o.id}>Official: {o.fullName} ({o.phone || o.email || ''})</option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {superAdminsLoading ? (
             <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '60px', color: '#64748b', fontWeight: 600, fontSize: '1.1rem' }}>
               <div className="spinner" style={{ borderTopColor: '#6366f1', width: '24px', height: '24px', marginRight: '10px', borderRadius: '50%', border: '3px solid rgba(99, 102, 241, 0.2)', borderTop: '3px solid #6366f1', animation: 'spin 1s linear infinite' }}></div>
               Loading active Super Admins...
             </div>
-          ) : (
-            <div style={{ background: '#ffffff', borderRadius: '16px', border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 4px 15px -5px rgba(0,0,0,0.05)' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-                <thead>
-                  <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                    <th style={{ padding: '16px 24px', color: '#475569', fontWeight: 800, fontSize: '0.85rem' }}>Name</th>
-                    <th style={{ padding: '16px 24px', color: '#475569', fontWeight: 800, fontSize: '0.85rem' }}>Email</th>
-                    <th style={{ padding: '16px 24px', color: '#475569', fontWeight: 800, fontSize: '0.85rem' }}>Phone</th>
-                    <th style={{ padding: '16px 24px', color: '#475569', fontWeight: 800, fontSize: '0.85rem' }}>Country</th>
-                    <th style={{ padding: '16px 24px', color: '#475569', fontWeight: 800, fontSize: '0.85rem' }}>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {superAdmins.map((sa: any) => (
-                    <tr key={sa.id} style={{ borderBottom: '1px solid #f1f5f9', transition: 'all 0.2s' }} className="table-row-hover">
-                      <td style={{ padding: '16px 24px', color: '#0f172a', fontWeight: 700 }}>{sa.name || 'Super Admin'}</td>
-                      <td style={{ padding: '16px 24px', color: '#475569' }}>{sa.email || '-'}</td>
-                      <td style={{ padding: '16px 24px', color: '#475569' }}>{sa.whatsapp || sa.phone || '-'}</td>
-                      <td style={{ padding: '16px 24px', color: '#475569' }}>{sa.country || '-'}</td>
-                      <td style={{ padding: '16px 24px' }}>
-                        <span style={{
-                          padding: '4px 10px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase',
-                          background: sa.status === 'active' ? '#dcfce7' : '#fee2e2',
-                          color: sa.status === 'active' ? '#15803d' : '#b91c1c'
-                        }}>
-                          {sa.status || 'active'}
-                        </span>
-                      </td>
+          ) : (() => {
+            const seenKeys = new Set<string>();
+            const mergedSuperAdmins: any[] = [];
+
+            portalSuperAdmins.forEach((p) => {
+              if (p.status === 'pending' || p.status === 'rejected') return;
+              if (selectedOfficialFilter !== 'all' && p.officialId !== selectedOfficialFilter) return;
+              if (p.email) seenKeys.add(String(p.email).toLowerCase());
+              if (p.phone) seenKeys.add(String(p.phone));
+              mergedSuperAdmins.push({
+                id: p.id,
+                source: 'portal',
+                name: p.fullName,
+                email: p.email,
+                phone: p.phone,
+                country: p.country,
+                officialName: p.officialName,
+                badyCount: p.badyCount ?? 0,
+                status: p.status || 'active',
+              });
+            });
+
+            if (selectedOfficialFilter === 'all') {
+              superAdmins.forEach((sa) => {
+                const emailKey = sa.email ? String(sa.email).toLowerCase() : '';
+                const phoneKey = (sa.whatsapp || sa.phone) ? String(sa.whatsapp || sa.phone) : '';
+                if ((emailKey && seenKeys.has(emailKey)) || (phoneKey && seenKeys.has(phoneKey))) return;
+                mergedSuperAdmins.push({
+                  id: sa.id,
+                  source: 'admin',
+                  name: sa.name || 'Super Admin',
+                  email: sa.email,
+                  phone: sa.whatsapp || sa.phone,
+                  country: sa.country,
+                  officialName: null,
+                  badyCount: null,
+                  status: sa.status || 'active',
+                });
+              });
+            }
+
+            return (
+              <div style={{ background: '#ffffff', borderRadius: '16px', border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 4px 15px -5px rgba(0,0,0,0.05)' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                  <thead>
+                    <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                      <th style={{ padding: '16px 24px', color: '#475569', fontWeight: 800, fontSize: '0.85rem' }}>Name</th>
+                      <th style={{ padding: '16px 24px', color: '#475569', fontWeight: 800, fontSize: '0.85rem' }}>Email</th>
+                      <th style={{ padding: '16px 24px', color: '#475569', fontWeight: 800, fontSize: '0.85rem' }}>Phone</th>
+                      <th style={{ padding: '16px 24px', color: '#475569', fontWeight: 800, fontSize: '0.85rem' }}>Official User</th>
+                      <th style={{ padding: '16px 24px', color: '#475569', fontWeight: 800, fontSize: '0.85rem' }}>Badys</th>
+                      <th style={{ padding: '16px 24px', color: '#475569', fontWeight: 800, fontSize: '0.85rem' }}>Country</th>
+                      <th style={{ padding: '16px 24px', color: '#475569', fontWeight: 800, fontSize: '0.85rem' }}>Status</th>
+                      <th style={{ padding: '16px 24px', color: '#475569', fontWeight: 800, fontSize: '0.85rem', textAlign: 'right' }}>Action</th>
                     </tr>
-                  ))}
-                  {superAdmins.length === 0 && (
-                    <tr>
-                      <td colSpan={5} style={{ padding: '40px 24px', textAlign: 'center', color: '#64748b' }}>
-                        No Super Admins found. Click "+ Add Super Admin" to create one.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  </thead>
+                  <tbody>
+                    {mergedSuperAdmins.map((sa: any) => (
+                      <tr key={`${sa.source}-${sa.id}`} style={{ borderBottom: '1px solid #f1f5f9', transition: 'all 0.2s' }} className="table-row-hover">
+                        <td style={{ padding: '16px 24px', color: '#0f172a', fontWeight: 700 }}>{sa.name || 'Super Admin'}</td>
+                        <td style={{ padding: '16px 24px', color: '#475569' }}>{sa.email || '-'}</td>
+                        <td style={{ padding: '16px 24px', color: '#475569' }}>{sa.phone || '-'}</td>
+                        <td style={{ padding: '16px 24px', color: '#475569' }}>
+                          {sa.officialName ? (
+                            <span style={{ padding: '4px 10px', borderRadius: '999px', background: '#eef2ff', color: '#4338ca', fontSize: '0.76rem', fontWeight: 700 }}>
+                              {sa.officialName}
+                            </span>
+                          ) : (
+                            <span style={{ color: '#94a3b8' }}>Direct / Admin</span>
+                          )}
+                        </td>
+                        <td style={{ padding: '16px 24px', color: '#0f172a', fontWeight: 700 }}>{sa.badyCount !== null ? sa.badyCount : '—'}</td>
+                        <td style={{ padding: '16px 24px', color: '#475569' }}>{sa.country || '-'}</td>
+                        <td style={{ padding: '16px 24px' }}>
+                          <span style={{
+                            padding: '4px 10px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase',
+                            background: sa.status === 'active' ? '#dcfce7' : '#fee2e2',
+                            color: sa.status === 'active' ? '#15803d' : '#b91c1c'
+                          }}>
+                            {sa.status || 'active'}
+                          </span>
+                        </td>
+                        <td style={{ padding: '16px 24px', textAlign: 'right' }}>
+                          {sa.source === 'portal' ? (
+                            <button
+                              type="button"
+                              onClick={() => handleProcessPortalSuperAdmin(sa.id, sa.status === 'active' ? 'inactive' : 'active')}
+                              style={{ padding: '6px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', color: sa.status === 'active' ? '#dc2626' : '#16a34a', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer' }}
+                            >
+                              {sa.status === 'active' ? 'Disable' : 'Activate'}
+                            </button>
+                          ) : (
+                            <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Core Admin</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {mergedSuperAdmins.length === 0 && (
+                      <tr>
+                        <td colSpan={8} style={{ padding: '40px 24px', textAlign: 'center', color: '#64748b' }}>
+                          No Super Admins found. Click "+ Add Super Admin" to create one.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })()}
         </>
       )}
 
@@ -863,6 +1081,22 @@ const SuperAdminRequests: React.FC = () => {
                   </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
+                    {officials.length > 0 && (
+                      <div style={{ gridColumn: '1 / -1' }}>
+                        <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#475569', marginBottom: '5px' }}>ASSIGN UNDER OFFICIAL USER (OPTIONAL)</label>
+                        <select
+                          value={directForm.officialId}
+                          onChange={(e) => setDirectForm({ ...directForm, officialId: e.target.value })}
+                          style={{ width: '100%', padding: '11px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.92rem', color: '#0f172a', background: '#fff', outline: 'none' }}
+                        >
+                          <option value="">Direct under Main Admin</option>
+                          {officials.map((o) => (
+                            <option key={o.id} value={o.id}>{o.fullName} ({o.phone || o.email || ''})</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
                     <div style={{ gridColumn: '1 / -1' }}>
                       <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#475569', marginBottom: '5px' }}>FULL NAME *</label>
                       <input
