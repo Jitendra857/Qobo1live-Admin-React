@@ -301,6 +301,10 @@ export const adminService = {
     api.get('/admin/officials', { params }),
   createOfficial: (data: any) =>
     api.post('/admin/officials', data),
+  generateOfficialInviteLink: (data?: { identifier?: string }) =>
+    api.post('/admin/officials/invite-link', data || {}),
+  processOfficial: (id: string, status: 'approved' | 'rejected' | 'active' | 'inactive') =>
+    api.post(`/admin/officials/${id}/process`, { status }),
   toggleOfficialStatus: (id: string, status: 'active' | 'inactive') =>
     api.patch(`/admin/officials/${id}/status`, { status }),
   getPortalSuperAdmins: (params?: { status?: string; search?: string; officialId?: string }) =>
