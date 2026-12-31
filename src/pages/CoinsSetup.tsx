@@ -119,8 +119,12 @@ const CoinsSetup: React.FC = () => {
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (amount <= 0 || price <= 0) {
+    if (!Number.isFinite(amount) || !Number.isFinite(price) || amount <= 0 || price <= 0) {
       toast.error('Coin quantity and price must be greater than zero');
+      return;
+    }
+    if ((modalMode === 'create' || status === 'active') && amount < price) {
+      toast.error('Coins must not be lower than the price in INR (₹)');
       return;
     }
 
@@ -732,6 +736,21 @@ const CoinsSetup: React.FC = () => {
                   />
                 </div>
               </div>
+
+              {/* Validation warning when coins < price in INR */}
+              {amount > 0 && price > 0 && amount < price && (
+                <div style={{
+                  background: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  color: '#b91c1c',
+                  borderRadius: '10px',
+                  padding: '10px 14px',
+                  fontSize: '0.82rem',
+                  fontWeight: 700
+                }}>
+                  Coins ({amount}) cannot be lower than the INR price (₹{price}).
+                </div>
+              )}
 
               {/* Dynamic Preview for USD & SKU */}
               <div style={{
